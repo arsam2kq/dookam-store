@@ -83,16 +83,34 @@
   <div class="hero-content">
     <h1>تجربه‌ای متفاوت از تنباکو و پاد</h1>
     <p>سفارش سریع · کیفیت بالا · طعم‌های خاص</p>
+    <div class="hero-actions">
+      <a class="hero-cta" href="#products-section">مشاهده محصولات ↓</a>
+      <div class="hero-trust" aria-label="مزیت‌های فروشگاه">
+        <span>✓ ارسال سریع</span>
+        <span>✓ ضمانت کیفیت</span>
+        <span>✓ خرید مستقیم</span>
+      </div>
+    </div>
   </div>
 </section>
 
 <div class="container" id="products-section">
-  <h2 class="section-title">محصولات</h2>
+  <div class="section-head">
+    <h2 class="section-title">محصولات</h2>
+    <span id="product-count" class="product-count" aria-live="polite"></span>
+  </div>
 
   <div class="toolbar">
     <div class="search-box">
       <input type="search" id="search-input" placeholder="جستجوی محصول..." aria-label="جستجوی محصول" autocomplete="off" enterkeyhint="search" oninput="applyFilters()">
     </div>
+
+    <select id="sort-select" class="sort-select" aria-label="ترتیب نمایش محصولات" onchange="applySort()">
+      <option value="default">مرتب‌سازی: پیش‌فرض</option>
+      <option value="price-asc">ارزان‌ترین</option>
+      <option value="price-desc">گران‌ترین</option>
+      <option value="name">نام (الفبا)</option>
+    </select>
 
     <div style="position:relative">
       <button class="filter-btn" id="price-filter-btn" onclick="togglePriceFilter(event)">
@@ -117,11 +135,11 @@
   </div>
 
   <div class="categories">
-    <button class="category-btn active" onclick="showCategory('pod', this)">پاد</button>
+    <button class="category-btn" onclick="showCategory('pod', this)">پاد</button>
     <button class="category-btn" onclick="showCategory('tobacco', this)">تنباکو</button>
     <button class="category-btn" onclick="showCategory('cartridge', this)">کارتریج</button>
     <button class="category-btn" onclick="showCategory('salt', this)">سالت</button>
-    <button class="category-btn" onclick="showCategory('all', this)">همه محصولات</button>
+    <button class="category-btn active" onclick="showCategory('all', this)">همه محصولات</button>
   </div>
 
   <div class="products" id="products-container">

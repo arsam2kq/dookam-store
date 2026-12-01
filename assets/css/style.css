@@ -1490,3 +1490,54 @@ body.light-theme .account-name{color:#1a1a2e}
     transition-duration:.01ms !important;scroll-behavior:auto !important;
   }
 }
+/* ---- hero CTA, result count and sorting ---- */
+.hero-actions{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+  gap:12px 18px;margin-top:28px;animation:fadeUp .8s .25s ease both;
+}
+.hero-cta{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:13px 28px;border-radius:30px;
+  background:linear-gradient(135deg,var(--primary),var(--accent));
+  color:#fff;text-decoration:none;font-weight:800;font-size:14px;
+  box-shadow:0 10px 30px rgba(139,92,246,.35);transition:.25s;
+}
+.hero-cta:hover{transform:translateY(-3px);box-shadow:0 16px 36px rgba(249,115,22,.35)}
+.hero-trust{
+  display:flex;flex-wrap:wrap;justify-content:center;gap:8px;
+  font-size:12px;color:var(--text-dim);
+}
+.hero-trust span{
+  padding:7px 12px;border-radius:30px;
+  background:rgba(255,255,255,.06);border:1px solid var(--border);
+  backdrop-filter:blur(8px);
+}
+.section-head{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:12px;margin-bottom:18px;
+}
+.section-head .section-title{margin-bottom:0}
+.product-count{
+  font-size:12px;color:var(--text-dim);
+  background:var(--card);border:1px solid var(--border);
+  border-radius:30px;padding:5px 12px;white-space:nowrap;
+}
+.sort-select{
+  padding:11px 14px;border-radius:14px;border:1px solid var(--border);
+  background:var(--card);color:var(--text);font-family:inherit;
+  font-size:13px;font-weight:700;cursor:pointer;transition:.25s;
+  backdrop-filter:blur(10px);
+}
+.sort-select:focus{border-color:var(--primary)}
+.sort-select option{background:#141420;color:#f5f5f7}
+body.light-theme .sort-select option{background:#fff;color:#1a1a2e}
+body.light-theme .hero-trust span{background:rgba(255,255,255,.75);color:#4b5563}
+body.light-theme .product-count{background:rgba(255,255,255,.8);color:#6b7280}
+@media(max-width:640px){
+  .hero-actions{gap:10px;margin-top:22px}
+  .hero-cta{padding:12px 24px;font-size:13px}
+  .hero-trust{font-size:11px}
+  .section-head{margin-bottom:14px}
+  .product-count{font-size:11px;padding:4px 10px}
+  .sort-select{flex:1;min-width:150px;padding:11px 12px;font-size:12px}
+}

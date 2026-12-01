@@ -129,6 +129,7 @@ async function loadProductsFromServer(){
     attachCartButtons();
     updateWishlistCount();
     applyFilters();
+    applySort();
     return true;
   } catch(e){
     return false;
@@ -191,7 +192,7 @@ function showToast(msg){
 }
 
 
-let activeCategory = 'pod';
+let activeCategory = 'all';
 function showCategory(cat, btn){
   activeCategory = cat;
   document.querySelectorAll('.category-btn').forEach(b => b.classList.remove('active'));
@@ -234,6 +235,32 @@ function applyFilters(){
 
   const empty = document.getElementById('no-results');
   if(empty) empty.classList.toggle('show', visible === 0);
+
+  const count = document.getElementById('product-count');
+  if(count) count.textContent = visible.toLocaleString('fa-IR') + ' محصول';
+}
+
+function applySort(){
+  const select = document.getElementById('sort-select');
+  const container = document.getElementById('products-container');
+  if(!select || !container) return;
+
+  const cards = [...container.querySelectorAll('.product')];
+  const value = select.value;
+  if(value === 'default'){
+    cards.forEach(card => { card.style.order = ''; });
+    return;
+  }
+
+  const collator = new Intl.Collator('fa');
+  cards.sort((a, b) => {
+    if(value === 'price-asc' || value === 'price-desc'){
+      const diff = (+a.dataset.price || 0) - (+b.dataset.price || 0);
+      return value === 'price-asc' ? diff : -diff;
+    }
+    return collator.compare(a.dataset.name || '', b.dataset.name || '');
+  });
+  cards.forEach((card, index) => { card.style.order = String(index); });
 }
 
 function resetFilters(){
@@ -1361,6 +1388,7 @@ function addNewProduct(e){
   clearAllPreviews();
   renderAdminProducts();
   applyFilters();
+  applySort();
   updateWishlistCount();
   syncProductsToServer();
 }
