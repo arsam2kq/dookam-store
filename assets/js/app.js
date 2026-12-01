@@ -1099,21 +1099,6 @@ let lockoutUntil = 0;
 let lockoutInterval = null;
 let isAdminLoggedIn = false;
 
-
-let secretClicks = 0;
-let secretTimer;
-document.getElementById('secret-admin-trigger').addEventListener('click', function(e){
-  e.preventDefault(); // جلوگیری از اسکرول به پایین
-  secretClicks++;
-  clearTimeout(secretTimer);
-  secretTimer = setTimeout(() => secretClicks = 0, 2000);
-  
-  if(secretClicks >= 6){
-    secretClicks = 0;
-    openAdminPanel();
-  }
-});
-
 function openAdminPanel(){
   if(isAdminLoggedIn){
     document.getElementById('admin-panel').classList.add('show');

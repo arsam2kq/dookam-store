@@ -893,7 +893,7 @@ server.listen(PORT, () => {
   } else {
     console.log('  Admin password: from ADMIN_PASSWORD or data/admin-password.txt');
   }
-  console.log('  (click "درباره ما" 6 times to open the admin panel)');
+  console.log('  (admin login is the button at the bottom of the page)');
   console.log('');
   if (process.env.OPEN_BROWSER === '1') {
     const cmd = process.platform === 'win32' ? 'cmd' : 'open';
