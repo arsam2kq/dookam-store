@@ -412,10 +412,10 @@ function openWishlistModal(){
 
       container.innerHTML += `
         <div style="background:var(--card);border:1px solid var(--border);border-radius:14px;padding:10px;text-align:center">
-          <img src="${img}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;margin-bottom:8px">
-          <h4 style="font-size:12px;margin-bottom:6px;color:var(--text);min-height:32px">${name}</h4>
+          <img src="${escapeHtml(img)}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;margin-bottom:8px">
+          <h4 style="font-size:12px;margin-bottom:6px;color:var(--text);min-height:32px">${escapeHtml(name)}</h4>
           <p style="font-size:13px;color:var(--success);font-weight:800;margin-bottom:8px">${price.toLocaleString()} تومان</p>
-          <button onclick="removeFromWishlist('${name.replace(/'/g, "\\'")}')" style="background:rgba(239,68,68,.2);border:1px solid #ef4444;color:#fff;padding:6px 12px;border-radius:8px;font-family:inherit;font-size:11px;cursor:pointer;font-weight:700">حذف</button>
+          <button data-name="${escapeHtml(name)}" onclick="removeFromWishlist(this.dataset.name)" style="background:rgba(239,68,68,.2);border:1px solid #ef4444;color:#fff;padding:6px 12px;border-radius:8px;font-family:inherit;font-size:11px;cursor:pointer;font-weight:700">حذف</button>
         </div>
       `;
     }
@@ -698,9 +698,9 @@ function renderCart(){
   }
   cart.forEach((i,idx)=>{
     t+=i.price*i.q;
-    const flavorBadge = i.flavor ? `<span class="cart-item-flavor">🍬 ${i.flavor}</span>` : '';
+    const flavorBadge = i.flavor ? `<span class="cart-item-flavor">🍬 ${escapeHtml(i.flavor)}</span>` : '';
     box.innerHTML+=`<div class="cart-item">
-      <span>${i.name}${flavorBadge}</span>
+      <span>${escapeHtml(i.name)}${flavorBadge}</span>
       <span>
         <button onclick="changeQty(${idx},-1)">−</button>
         ${i.q}
@@ -1281,9 +1281,9 @@ function renderAdminProducts(filter = ''){
     count++;
     html += `
       <div class="admin-product-item">
-        <img src="${img}" alt="" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%23333%22 width=%2260%22 height=%2260%22/></svg>'">
+        <img src="${escapeHtml(img)}" alt="" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%23333%22 width=%2260%22 height=%2260%22/></svg>'">
         <div class="admin-product-info">
-          <div class="admin-product-name">${name}</div>
+          <div class="admin-product-name">${escapeHtml(name)}</div>
           <div class="admin-product-meta">
             <span class="admin-product-price">${price.toLocaleString()} تومان</span>
             <span class="admin-product-cat">${catName}</span>
@@ -1327,15 +1327,20 @@ function createProductCard(data){
   let badgeClass = data.badgeClass || '';
   if(!badgeClass && badgeText) badgeClass = badgeText === 'ناموجود' ? 'badge out' : 'badge';
   const disabled = data.disabled ? ' disabled' : '';
+  // Product text and URLs come from the database, so escape before they enter
+  // innerHTML; otherwise an imported product name could inject a script.
+  const name = escapeHtml(data.name);
+  const note = escapeHtml(data.note);
+  const img = escapeHtml(data.img || '');
 
   card.innerHTML = `
     <div class="product-img-wrap">
-      ${badgeText ? `<span class="${badgeClass}">${badgeText}</span>` : ''}
-      <img src="${data.img || ''}" loading="lazy" decoding="async" alt="${escapeHtml(data.name)}">
+      ${badgeText ? `<span class="${escapeHtml(badgeClass)}">${escapeHtml(badgeText)}</span>` : ''}
+      <img src="${img}" loading="lazy" decoding="async" alt="${name}">
     </div>
-    <h3>${data.name}</h3>
+    <h3>${name}</h3>
     <div class="price">${(+data.price).toLocaleString()} تومان</div>
-    ${data.note ? `<div class="note">${data.note}</div>` : ''}
+    ${note ? `<div class="note">${note}</div>` : ''}
     <button class="add-cart"${disabled}>افزودن</button>
   `;
 
@@ -1486,12 +1491,12 @@ function loadCustomProducts(){
 
       card.innerHTML = `
         <div class="product-img-wrap">
-          ${p.badge && p.badgeClass ? `<span class="${p.badgeClass}">${p.badge}</span>` : ''}
-          <img src="${p.img}" loading="lazy" alt="${escapeHtml(p.name)}">
+          ${p.badge && p.badgeClass ? `<span class="${escapeHtml(p.badgeClass)}">${escapeHtml(p.badge)}</span>` : ''}
+          <img src="${escapeHtml(p.img || '')}" loading="lazy" alt="${escapeHtml(p.name)}">
         </div>
-        <h3>${p.name}</h3>
+        <h3>${escapeHtml(p.name)}</h3>
         <div class="price">${(+p.price).toLocaleString()} تومان</div>
-        ${p.note ? `<div class="note">${p.note}</div>` : ''}
+        ${p.note ? `<div class="note">${escapeHtml(p.note)}</div>` : ''}
         <button class="add-cart"${disabled}>افزودن</button>
       `;
 

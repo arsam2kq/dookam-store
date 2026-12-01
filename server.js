@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
+const { promisify } = require('node:util');
 const { spawn } = require('node:child_process');
 const { createStore } = require('./db');
 
@@ -22,9 +23,35 @@ const CATEGORIES = ['pod', 'tobacco', 'cartridge', 'salt'];
 const BADGES = ['', 'جدید', 'ویژه', 'ناموجود'];
 const BADGE_CLASSES = ['', 'badge', 'badge out'];
 
+const MAX_BODY = 2_000_000;
+const scryptAsync = promisify(crypto.scrypt);
+
 const sessions = new Map();
 const userSessions = new Map();
 const failures = new Map();
+const rateWindows = new Map();
+
+// Every response gets these. 'unsafe-inline' is needed until the page's inline
+// handlers are moved into app.js; the other rules still block remote scripts,
+// plugins, framing by other sites and base-tag tricks.
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'self'",
+    "form-action 'self'",
+    "img-src 'self' data: https: http:",
+    "style-src 'self' 'unsafe-inline'",
+    "script-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "manifest-src 'self'",
+  ].join('; '),
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'X-Permitted-Cross-Domain-Policies': 'none',
+};
 
 /* -------------------------------------------------------------------- digits */
 
@@ -50,16 +77,14 @@ function normalizePhone(value) {
 /* --------------------------------------------------------- admin identity */
 
 function loadPassword() {
-  if (process.env.ADMIN_PASSWORD) return process.env.ADMIN_PASSWORD;
+  if (process.env.ADMIN_PASSWORD) return { value: process.env.ADMIN_PASSWORD, generated: false };
   try {
     const saved = fs.readFileSync(PASS_FILE, 'utf8').trim();
-    if (saved) return saved;
+    if (saved) return { value: saved, generated: false };
   } catch {}
   const generated = crypto.randomBytes(9).toString('base64url');
   fs.writeFileSync(PASS_FILE, generated + '\n');
-  console.log(`Admin password generated: ${generated}`);
-  console.log(`(saved in ${PASS_FILE})`);
-  return generated;
+  return { value: generated, generated: true };
 }
 
 // The admin also has a phone number so the normal customer login form can be
@@ -74,7 +99,9 @@ function loadAdminPhone() {
 }
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
-const ADMIN_PASSWORD = loadPassword();
+const loadedPassword = loadPassword();
+const ADMIN_PASSWORD = loadedPassword.value;
+const ADMIN_PASSWORD_GENERATED = loadedPassword.generated;
 const ADMIN_PHONE = loadAdminPhone();
 
 /* ---------------------------------------------------------------------- store */
@@ -107,17 +134,17 @@ const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, 
 
 /* ------------------------------------------------------------------- accounts */
 
-function hashPassword(password) {
+async function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  const hash = (await scryptAsync(password, salt, 64)).toString('hex');
   return { salt, hash };
 }
 
-function verifyPassword(password, record) {
+async function verifyPassword(password, record) {
   if (!record || !record.salt || !record.hash) return false;
   let computed;
   try {
-    computed = crypto.scryptSync(password, record.salt, 64);
+    computed = await scryptAsync(password, record.salt, 64);
   } catch {
     return false;
   }
@@ -125,6 +152,14 @@ function verifyPassword(password, record) {
   if (stored.length !== computed.length) return false;
   return crypto.timingSafeEqual(stored, computed);
 }
+
+// Unknown phone numbers go through the same scrypt work as real accounts, so
+// response timing does not reveal which numbers are registered.
+const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
+const DUMMY_RECORD = {
+  salt: DUMMY_SALT,
+  hash: crypto.scryptSync(crypto.randomBytes(18).toString('hex'), DUMMY_SALT, 64).toString('hex'),
+};
 
 // Compare a plain secret without leaking its length through timing.
 function secretMatches(given, expected) {
@@ -166,7 +201,11 @@ function userCookie(token) {
 function safeUrl(value) {
   const url = text(value, 2000);
   if (!url) return '';
-  if (/^(https?:\/\/|\/|data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,])/i.test(url)) return url;
+  // Quotes, angle brackets, backslashes and control characters would let a URL
+  // break out of the attribute it is placed in.
+  if (/[\u0000-\u001f\u007f"'<>`\\\s]/.test(url)) return '';
+  if (url.startsWith('//')) return '';
+  if (/^(https?:\/\/|\/|data:image\/(png|jpe?g|webp|gif)[;,])/i.test(url)) return url;
   return '';
 }
 
@@ -278,10 +317,20 @@ function readBody(req) {
       req.destroy();
       reject(error);
     };
+    // Stop buffering as soon as the limit is crossed, but keep draining the
+    // socket so the client can still receive the 413 answer.
+    const tooLarge = () => {
+      if (done) return;
+      done = true;
+      chunks.length = 0;
+      req.removeAllListeners('data');
+      req.resume();
+      reject(httpError(413, 'حجم درخواست زیاد است'));
+    };
     req.on('data', chunk => {
       if (done) return;
       size += chunk.length;
-      if (size > 2_000_000) return fail(httpError(413, 'حجم درخواست زیاد است'));
+      if (size > MAX_BODY) return tooLarge();
       chunks.push(chunk);
     });
     req.on('end', () => {
@@ -301,6 +350,27 @@ function readBody(req) {
 
 function clientIp(req) {
   return req.socket.remoteAddress || 'unknown';
+}
+
+// Sliding fixed-window counter for cheap endpoints that have no password check
+// (registration, guest orders) so they cannot be used to flood the shop.
+function rateLimit(req, scope, max, windowMs) {
+  const key = `${scope}:${clientIp(req)}`;
+  const now = Date.now();
+  let entry = rateWindows.get(key);
+  if (!entry || entry.reset <= now) {
+    entry = { count: 0, reset: now + windowMs };
+    rateWindows.set(key, entry);
+  }
+  entry.count += 1;
+  return entry.count > max ? Math.ceil((entry.reset - now) / 1000) : 0;
+}
+
+function rateLimited(res, seconds) {
+  return json(res, 429, {
+    error: `درخواست‌های زیاد. ${seconds} ثانیه صبر کن.`,
+    retryAfter: seconds,
+  }, { 'Retry-After': String(seconds) });
 }
 
 function lockedFor(req) {
@@ -462,6 +532,8 @@ const server = http.createServer(async (req, res) => {
     }
   });
 
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
+
   let url;
   try {
     url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
@@ -477,6 +549,14 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'OPTIONS') {
         res.writeHead(204, { Allow: 'GET,POST,PUT,PATCH,DELETE,OPTIONS' });
         return res.end();
+      }
+      // A plain HTML form or a text/plain fetch cannot produce this header, so
+      // requiring it blocks the usual cross-site request-forgery shapes.
+      if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
+        const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+        if (type !== 'application/json') {
+          return json(res, 415, { error: 'بدنه درخواست باید JSON باشد' });
+        }
       }
     }
 
@@ -510,6 +590,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/orders' && req.method === 'POST') {
+      const wait = rateLimit(req, 'order', 60, 5 * 60 * 1000);
+      if (wait) return rateLimited(res, wait);
       const data = await readBody(req);
       const db = readDb();
       const user = currentUser(req);
@@ -534,6 +616,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/auth/register' && req.method === 'POST') {
+      const wait = rateLimit(req, 'register', 20, 10 * 60 * 1000);
+      if (wait) return rateLimited(res, wait);
       const data = await readBody(req);
       const name = text(data.name, 60);
       const phone = normalizePhone(data.phone);
@@ -548,7 +632,7 @@ const server = http.createServer(async (req, res) => {
       if (db.users.some(u => u.phone === phone)) {
         return json(res, 409, { error: 'این شماره قبلاً ثبت‌نام کرده است' });
       }
-      const { salt, hash } = hashPassword(password);
+      const { salt, hash } = await hashPassword(password);
       const now = new Date().toISOString();
       const user = {
         id: crypto.randomUUID(),
@@ -589,7 +673,11 @@ const server = http.createServer(async (req, res) => {
       const db = readDb();
       const user = db.users.find(u => u.phone === phone);
 
-      if (!user || !verifyPassword(password, user)) {
+      // Run the password hash even for unknown numbers so timing is the same.
+      const passwordOk = user
+        ? await verifyPassword(password, user)
+        : (await verifyPassword(password, DUMMY_RECORD), false);
+      if (!passwordOk) {
         noteFailureScope(req, 'user');
         const retry = lockedForScope(req, 'user');
         if (retry) {
@@ -621,7 +709,7 @@ const server = http.createServer(async (req, res) => {
       const user = currentUser(req);
       if (!user) return json(res, 401, { error: 'برای دیدن سفارش‌ها وارد شو' });
       const orders = readDb().orders
-        .filter(o => o.userId === user.id || o.phone === user.phone)
+        .filter(o => o.userId === user.id)
         .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
       return json(res, 200, orders);
     }
@@ -779,6 +867,7 @@ setInterval(() => {
   for (const [token, expiry] of sessions) if (expiry < now) sessions.delete(token);
   for (const [token, session] of userSessions) if (session.expiry < now) userSessions.delete(token);
   for (const [ip, entry] of failures) if (entry.until && entry.until < now) failures.delete(ip);
+  for (const [key, entry] of rateWindows) if (entry.reset < now) rateWindows.delete(key);
 }, 10 * 60 * 1000).unref();
 
 server.on('error', error => {
@@ -798,7 +887,12 @@ server.listen(PORT, () => {
   console.log('');
   console.log(`  Dookam is running at ${url}`);
   console.log(`  Storage: ${storage}`);
-  console.log(`  Admin password: ${ADMIN_PASSWORD}`);
+  if (ADMIN_PASSWORD_GENERATED) {
+    console.log(`  Admin password (new): ${ADMIN_PASSWORD}`);
+    console.log(`  (saved in ${PASS_FILE})`);
+  } else {
+    console.log('  Admin password: from ADMIN_PASSWORD or data/admin-password.txt');
+  }
   console.log('  (click "درباره ما" 6 times to open the admin panel)');
   console.log('');
   if (process.env.OPEN_BROWSER === '1') {

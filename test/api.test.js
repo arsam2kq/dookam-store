@@ -430,3 +430,62 @@ test('the customer login form signs the admin into the panel', async () => {
   assert.equal((await request('/api/admin/orders')).status, 200);
   assert.equal((await request('/api/admin/logout', { method: 'POST', body: {} })).status, 200);
 });
+
+test('security headers protect pages and api answers', async () => {
+  const page = await request('/');
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(page.headers.get('x-frame-options'), 'SAMEORIGIN');
+  assert.equal(page.headers.get('cross-origin-opener-policy'), 'same-origin');
+  assert.match(page.headers.get('content-security-policy') || '', /default-src 'self'/);
+  assert.match(page.headers.get('content-security-policy') || '', /object-src 'none'/);
+
+  const api = await request('/api/products');
+  assert.match(api.headers.get('content-security-policy') || '', /frame-ancestors 'self'/);
+});
+
+test('state-changing endpoints reject non-json bodies', async () => {
+  const res = await fetch(BASE + '/api/auth/register', {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: JSON.stringify({ name: 'CSRF تست', phone: '09123334455', password: 'secret123' }),
+  });
+  assert.equal(res.status, 415);
+  const text = await res.text();
+  assert.ok(!/09123334455/.test(text));
+});
+
+test('private files and traversal paths are not served', async () => {
+  for (const pathname of ['/data/admin-password.txt', '/data/dookam.db', '/server.js', '/..%2f..%2fserver.js', '/%2e%2e/%2e%2e/Windows/win.ini']) {
+    const res = await request(pathname);
+    assert.equal(res.status, 404, pathname);
+  }
+});
+
+test('registering a guest phone does not expose that guest order', async () => {
+  const products = (await request('/api/products')).data;
+  const phone = '09127770011';
+  const guest = await request('/api/orders', {
+    method: 'POST',
+    body: { customerName: 'مهمان', phone, note: 'نشانی خصوصی', items: [{ productId: products[0].id, quantity: 1 }] },
+  });
+  assert.equal(guest.status, 201);
+
+  const registered = await asUser('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'کاربر جدید', phone, password: 'secret123' },
+  });
+  assert.equal(registered.status, 201);
+  const mine = await asUser('/api/auth/orders');
+  assert.equal(mine.status, 200);
+  assert.equal(mine.data.length, 0);
+});
+
+test('oversized request bodies get a 413 answer', async () => {
+  const res = await fetch(BASE + '/api/orders', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ customerName: 'x', phone: '1', items: [], pad: 'a'.repeat(2_100_000) }),
+  });
+  assert.equal(res.status, 413);
+});
