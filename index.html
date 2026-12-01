@@ -1,0 +1,951 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>فروشگاه آنلاین دوکام</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="فروشگاه آنلاین دوکام؛ خرید پاد، تنباکو، کارتریج و سالت با قیمت مستقیم، کیفیت تضمینی و ارسال سریع. بدون واسطه، از حداقل یک باکس.">
+<meta name="theme-color" content="#0f0f14">
+<meta name="color-scheme" content="dark light">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="fa_IR">
+<meta property="og:site_name" content="فروشگاه دوکام">
+<meta property="og:title" content="فروشگاه آنلاین دوکام">
+<meta property="og:description" content="خرید پاد، تنباکو، کارتریج و سالت با قیمت مستقیم و کیفیت تضمینی.">
+<meta property="og:image" content="tobacco-logo.png">
+<meta property="og:image:width" content="256">
+<meta property="og:image:height" content="256">
+<meta property="og:image:alt" content="لوگوی فروشگاه دوکام">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="فروشگاه آنلاین دوکام">
+<meta name="twitter:description" content="خرید پاد، تنباکو، کارتریج و سالت با قیمت مستقیم و کیفیت تضمینی.">
+<meta name="twitter:image" content="tobacco-logo.png">
+<link rel="icon" type="image/png" href="tobacco-logo.png">
+<link rel="apple-touch-icon" href="tobacco-logo.png">
+<link rel="preload" href="assets/fonts/vazirmatn-1.woff2" as="font" type="font/woff2" crossorigin>
+<link href="assets/fonts/vazirmatn.css" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Store",
+      "name": "فروشگاه دوکام",
+      "alternateName": "دخانیاتی دوکام",
+      "description": "فروشگاه آنلاین دوکام؛ خرید پاد، تنباکو، کارتریج و سالت با قیمت مستقیم، کیفیت تضمینی و ارسال سریع.",
+      "image": "tobacco-logo.png",
+      "logo": "tobacco-logo.png"
+    },
+    {
+      "@type": "WebSite",
+      "name": "فروشگاه آنلاین دوکام",
+      "inLanguage": "fa-IR"
+    }
+  ]
+}
+</script>
+
+</head>
+<body>
+
+<a class="skip-link" href="#products-section">رفتن به محصولات</a>
+
+<div id="age-check" role="dialog" aria-modal="true" aria-labelledby="age-title">
+  <div id="age-box">
+    <h3 id="age-title">⚠️ فقط برای افراد بالای ۱۸ سال</h3>
+    <p>با ورود تأیید می‌کنید بالای ۱۸ سال هستید</p>
+    <button onclick="confirmAge()">تأیید می‌کنم</button>
+  </div>
+</div>
+
+<header>
+  <div class="brand" id="brand-logo">
+    <img decoding="async" src="tobacco-logo.png" alt="لوگو">
+    <h2>فروشگاه دوکام</h2>
+  </div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <nav>
+      <a href="#">خانه</a>
+      <a href="#products-section">محصولات</a>
+      <!-- دکمه مخفی پنل ادمین روی درباره ما -->
+      <a href="#about-us" id="secret-admin-trigger">درباره ما</a>
+    </nav>
+    <button class="header-btn" id="account-btn" onclick="openUserModal('login')" title="حساب کاربری">
+      <span class="avatar">👤</span><span class="label" id="account-label">ورود / ثبت‌نام</span>
+    </button>
+    <button id="theme-toggle" onclick="toggleTheme()" title="تغییر تم" aria-label="تغییر تم روشن و تاریک">🌙</button>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="hero-content">
+    <h1>تجربه‌ای متفاوت از تنباکو و پاد</h1>
+    <p>سفارش سریع · کیفیت بالا · طعم‌های خاص</p>
+  </div>
+</section>
+
+<div class="container" id="products-section">
+  <h2 class="section-title">محصولات</h2>
+
+  <div class="toolbar">
+    <div class="search-box">
+      <input type="search" id="search-input" placeholder="جستجوی محصول..." aria-label="جستجوی محصول" autocomplete="off" enterkeyhint="search" oninput="applyFilters()">
+    </div>
+
+    <div style="position:relative">
+      <button class="filter-btn" id="price-filter-btn" onclick="togglePriceFilter(event)">
+        💰 فیلتر قیمت
+      </button>
+      <div class="price-filter-popup" id="price-filter-popup" onclick="event.stopPropagation()">
+        <h5>💰 محدوده قیمت (تومان)</h5>
+        <div class="price-inputs">
+          <input type="number" id="min-price" placeholder="از" min="0">
+          <input type="number" id="max-price" placeholder="تا" min="0">
+        </div>
+        <div class="price-actions">
+          <button class="apply" onclick="applyPriceFilter()">اعمال</button>
+          <button class="reset" onclick="resetPriceFilter()">حذف</button>
+        </div>
+      </div>
+    </div>
+
+    <button class="filter-btn" id="wishlist-filter-btn" onclick="toggleWishlistFilter()">
+      ❤️ علاقه‌مندی‌ها
+    </button>
+  </div>
+
+  <div class="categories">
+    <button class="category-btn active" onclick="showCategory('pod', this)">پاد</button>
+    <button class="category-btn" onclick="showCategory('tobacco', this)">تنباکو</button>
+    <button class="category-btn" onclick="showCategory('cartridge', this)">کارتریج</button>
+    <button class="category-btn" onclick="showCategory('salt', this)">سالت</button>
+    <button class="category-btn" onclick="showCategory('all', this)">همه محصولات</button>
+  </div>
+
+  <div class="products" id="products-container">
+
+   
+    <div class="product" data-name="پاد وزول" data-price="1250000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/placeholder-vozol.svg" loading="lazy" alt="پاد وزول" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد وزول</h3><div class="price">1,250,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد پرایبار" data-price="1100000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/placeholder-prybar.svg" loading="lazy" alt="پاد پرایبار" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد پرایبار</h3><div class="price">1,100,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد نستی" data-price="200000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/2a464a2be4ea1922e77d7a8d5c39df0a-4.jpg" loading="lazy" alt="پاد نستی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد نستی</h3><div class="price">200,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد کالیبرون" data-price="890000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/2cd8f2d52cae8d18747623207ad951ce-8.jpg" loading="lazy" alt="پاد کالیبرون" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد کالیبرون</h3><div class="price">890,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد پیلو تانک" data-price="590000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/images_1_mjvxzlj-13.jpg" loading="lazy" alt="پاد پیلو تانک" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد پیلو تانک</h3><div class="price">590,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد واکا" data-price="130000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/photoroom-_-16.webp" loading="lazy" alt="پاد واکا" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد واکا</h3><div class="price">130,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد ولوسیتی" data-price="1560000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/vrrbi8gfgxqfvvgs-21.webp" loading="lazy" alt="پاد ولوسیتی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد ولوسیتی</h3><div class="price">1,560,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد الفاخر" data-price="860000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/73a706f0-2de0-4628-9662-43e7dba3d506-24.webp" loading="lazy" alt="پاد الفاخر" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد الفاخر</h3><div class="price">860,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد وزول دارای صدا" data-price="1560000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/placeholder-vozol-seda.svg" loading="lazy" alt="پاد وزول دارای صدا" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد وزول دارای صدا</h3><div class="price">1,560,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد نیسرو" data-price="450000" data-category="pod">
+      <div class="product-img-wrap">
+        <span class="badge out">ناموجود</span>
+        <img decoding="async" src="assets/img/9456bf05-7007-3aa9-ac4c-eab390bee0db-65.jpg" loading="lazy" alt="پاد نیسرو" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'">
+      </div>
+      <h3>پاد نیسرو</h3><div class="price">450,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart" disabled>افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد کریس برون" data-price="1230000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/1744218231_22767-69.webp" loading="lazy" alt="پاد کریس برون" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد کریس برون</h3><div class="price">1,230,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد لاست ویپ" data-price="730000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/2060963769_09b8cb-73.webp" loading="lazy" alt="پاد لاست ویپ" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد لاست ویپ</h3><div class="price">730,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد وزول 1730" data-price="1730000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/17430982_images-2-77.jpg" loading="lazy" alt="پاد وزول 1730" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد وزول</h3><div class="price">1,730,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد پایرو" data-price="1330000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/e26f89a3-d7ab-325c-9c19-0c6a5ddbe1f0-88.jpg" loading="lazy" alt="پاد پایرو" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد پایرو</h3><div class="price">1,330,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد تاگ بوت" data-price="980000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/4fe8d544-fea4-376d-a123-15004acbdd3a-90.jpg" loading="lazy" alt="پاد تاگ بوت" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد تاگ بوت</h3><div class="price">980,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد انجین" data-price="780000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/315426964_bluberry-ice-rpmbar-92.jpg" loading="lazy" alt="پاد انجین" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد انجین</h3><div class="price">780,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد زد کلود" data-price="1000000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/19d8bcb8-fb88-3d44-bbf8-19c4c1b2d096-94.jpg" loading="lazy" alt="پاد زد کلود" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد زد کلود</h3><div class="price">1,000,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد کریزی" data-price="950000" data-category="pod">
+      <div class="product-img-wrap">
+        <span class="badge out">ناموجود</span>
+        <img decoding="async" src="assets/img/15000-50-99.jpg" loading="lazy" alt="پاد کریزی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'">
+      </div>
+      <h3>پاد کریزی</h3><div class="price">950,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart" disabled>افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد یکبار مصرف اوریون بار 7500 پاف" data-price="494000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/1449614193_4-101.jpg" loading="lazy" alt="پاد یکبار مصرف اوریون بار 7500 پاف" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد یکبار مصرف اوریون بار 7500 پاف</h3><div class="price">494,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="درام باکس ۶۰۰۰ پاف" data-price="440000" data-category="pod">
+      <div class="product-img-wrap">
+        <span class="badge out">ناموجود</span>
+        <img decoding="async" src="assets/img/648080102_d7ac24-103.webp" loading="lazy" alt="درام باکس ۶۰۰۰ پاف" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'">
+      </div>
+      <h3>درام باکس ۶۰۰۰ پاف</h3><div class="price">440,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart" disabled>افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد یکبار مصرف 10000 پاف اوریون بار" data-price="689000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/1164656833_3-105.webp" loading="lazy" alt="پاد یکبار مصرف 10000 پاف اوریون بار" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد یکبار مصرف 10000 پاف اوریون بار</h3><div class="price">689,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد 20000پاف وگاس بار" data-price="894000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/1659682329_1007-107.webp" loading="lazy" alt="پاد 20000پاف وگاس بار" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد 20000پاف وگاس بار</h3><div class="price">894,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد یکبار مصرف 20 هزار پاف نستی" data-price="1120000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/1369785245_sweet-tobacco-1-1-1024x1024-109.webp" loading="lazy" alt="پاد یکبار مصرف 20 هزار پاف نستی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد یکبار مصرف 20 هزار پاف نستی</h3><div class="price">1,120,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="ویپ 8000 پاف الفاخر" data-price="1000000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/1790378035_1746633159_75162-111.webp" loading="lazy" alt="ویپ 8000 پاف الفاخر" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>ویپ 8000 پاف الفاخر</h3><div class="price">1,000,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="ویپ یکبار مصرف 5000پاف پافمی" data-price="497000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/726481535_1003-112.webp" loading="lazy" alt="ویپ یکبار مصرف 5000پاف پافمی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>ویپ یکبار مصرف 5000پاف پافمی</h3><div class="price">497,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد 16000 پاف وبپوپی" data-price="1000000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/1385558041_img-20250502-wa0007-768x768-114.jpg" loading="lazy" alt="پاد 16000 پاف وبپوپی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد 16000 پاف وبپوپی</h3><div class="price">1,000,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد یکبار مصرف 16 هزار پاف نستی" data-price="1780000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/2070318894_unnamed-117.png" loading="lazy" alt="پاد یکبار مصرف 16 هزار پاف نستی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد یکبار مصرف 16 هزار پاف نستی</h3><div class="price">1,780,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد یکبارمصرف نستی 15هزار هوکا" data-price="980000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/820987174_strawberry-guava-kiwi-nasty-bar-dtl-10000-hooqah-d-118.jpg" loading="lazy" alt="پاد یکبارمصرف نستی 15هزار هوکا" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد یکبارمصرف نستی 15هزار هوکا</h3><div class="price">980,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد یکبار مصرف اکسبار 20000" data-price="730000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/d564b821-85e1-4fe5-883e-5d0760ae5007-120.webp" loading="lazy" alt="پاد یکبار مصرف اکسبار 20000" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد یکبار مصرف اکسبار 20000</h3><div class="price">730,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد یکبارمصرف Insta Bar 15000" data-price="1730000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/instabar-wt15000-rechargeable-disposable-device-ndash-15000--121.webp" loading="lazy" alt="پاد یکبارمصرف Insta Bar 15000" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد یکبارمصرف Insta Bar 15000</h3><div class="price">1,730,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="پاد یکبار مصرف تایسون 7500 پاف" data-price="830000" data-category="pod">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/tysonround2promo_600x600-123.webp" loading="lazy" alt="پاد یکبار مصرف تایسون 7500 پاف" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>پاد یکبار مصرف تایسون 7500 پاف</h3><div class="price">830,000 تومان</div>
+      <div class="note">پاد اصلی با کیفیت عالی</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    
+    <div class="product" data-name="تنباکو دوسیب" data-price="85000" data-category="tobacco">
+      <div class="product-img-wrap">
+        <span class="badge">جدید</span>
+        <img decoding="async" src="assets/img/016-1-1-126.webp" loading="lazy" alt="تنباکو دوسیب" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'">
+      </div>
+      <h3>تنباکو دوسیب</h3><div class="price">85,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو نعنا" data-price="75000" data-category="tobacco">
+      <div class="product-img-wrap">
+        <span class="badge">ویژه</span>
+        <img decoding="async" src="assets/img/006-copy-1-128.webp" loading="lazy" alt="تنباکو نعنا" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'">
+      </div>
+      <h3>تنباکو نعنا</h3>
+      <div class="price"><span class="old-price">90,000</span><span>75,000 تومان</span></div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو آلبالو" data-price="80000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/047-131.webp" loading="lazy" alt="تنباکو آلبالو" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو آلبالو</h3><div class="price">80,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو لاو" data-price="85000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/011-134.webp" loading="lazy" alt="تنباکو لاو" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو لاو</h3><div class="price">85,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو شب های مسکو" data-price="97000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/076-copy-140.webp" loading="lazy" alt="تنباکو شب های مسکو" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو شب های مسکو</h3><div class="price">97,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو شیخ مانی" data-price="79000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/adalya-sheikmoney01-145.jpg" loading="lazy" alt="تنباکو شیخ مانی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو شیخ مانی</h3><div class="price">79,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو بیسکوییت" data-price="120000" data-category="tobacco">
+      <div class="product-img-wrap">
+        <span class="badge out">ناموجود</span>
+        <img decoding="async" src="assets/img/jibiar-biscuit01-151.jpg" loading="lazy" alt="تنباکو بیسکوییت" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'">
+      </div>
+      <h3>تنباکو بیسکوییت</h3><div class="price">120,000 تومان</div>
+      <button class="add-cart" disabled>افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو بنگ بنگ آلبالو" data-price="90000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/898-1704650321-154.jpg" loading="lazy" alt="تنباکو بنگ بنگ آلبالو" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو بنگ بنگ آلبالو</h3><div class="price">90,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو بنگ بنگ ادامس" data-price="90000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/335-1704653543-155.jpg" loading="lazy" alt="تنباکو بنگ بنگ ادامس" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو بنگ بنگ ادامس</h3><div class="price">90,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو بنگ بنگ پرتقال خامه" data-price="90000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/yhcjmbgqi6eemmvm5nt59p3kobo8wtu50q68yyvv-157.webp" loading="lazy" alt="تنباکو بنگ بنگ پرتقال خامه" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو بنگ بنگ پرتقال خامه</h3><div class="price">90,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو بنگ بنگ تمشک بستنی" data-price="90000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/hbww3rjfddhomyy7wj2khdnylbl8mtti0e8onz4w-159.webp" loading="lazy" alt="تنباکو بنگ بنگ تمشک بستنی" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو بنگ بنگ تمشک بستنی</h3><div class="price">90,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    <div class="product" data-name="تنباکو بنگ بنگ آلو یخ" data-price="90000" data-category="tobacco">
+      <div class="product-img-wrap"><img decoding="async" src="assets/img/50-1-160.jpg" loading="lazy" alt="تنباکو بنگ بنگ آلو یخ" onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2260%22 height=%2260%22><rect fill=%22%2312121a%22 width=%2260%22 height=%2260%22/><circle cx=%2230%22 cy=%2230%22 r=%2214%22 fill=%22none%22 stroke=%22%23fbbf24%22 stroke-width=%222%22/></svg>'"></div>
+      <h3>تنباکو بنگ بنگ آلو یخ</h3><div class="price">90,000 تومان</div>
+      <button class="add-cart">افزودن</button>
+    </div>
+
+    
+
+  </div>
+
+  <div id="no-results" class="no-results" role="status">
+    <span aria-hidden="true">🔍</span>
+    <p>محصولی با این مشخصات پیدا نشد</p>
+    <button type="button" onclick="resetFilters()">حذف فیلترها</button>
+  </div>
+</div>
+
+
+<div id="about-us" class="container">
+  <h2>درباره ما</h2>
+  <p>برای خیلی از دوستانی که تازه با ما آشنا شدند سوال است که ما از کجا شروع کردیم و نحوه فعالیت ما چگونه است؟ ما بعد از ورشکستگی در شغل قبلی که ۱۹ سال فعال بودیم، به واسطه همان شغل با تجارت تنباکو آشنا شدیم و از سال ۹۷ شروع به فعالیت کردیم. ابتدا بصورت فیزیکی و پس از آزمون و خطاهای زیاد در تولید و فروش، در سال ۹۸ اولین پیج اینستاگرام خود را راه‌اندازی کردیم. پس از چند سال پیج‌های قبلی از دسترس خارج شدند، اما اکنون در اینجا در خدمت شما هستیم.</p>
+  <ul>
+    <li>واسطه نیستیم و هزینه‌ها حذف می‌شود</li>
+    <li>کیفیت بالا در محصولات</li>
+    <li>ضمانت مرجوع در صورت عدم رضایت تا ۲۲ ساعت</li>
+    <li>ایجاد اشتغال در شهرهای مختلف</li>
+    <li>فروش از حداقل یک باکس به بالا</li>
+    <li>خرید مستقیم حتی برای مصرف‌کنندگان خانگی</li>
+    <li>پرداخت ارزش واقعی کالا</li>
+    <li>رضایت مشتریان وفادار</li>
+  </ul>
+</div>
+
+<button id="cart-btn" onclick="togglePopup('cart')" title="سبد خرید" aria-label="سبد خرید">🛒<span id="cart-count" aria-hidden="true">0</span></button>
+<button id="contact-btn" onclick="togglePopup('contact')" title="تماس با ما" aria-label="تماس با ما">💬</button>
+<button id="wishlist-btn" onclick="openWishlistModal()" title="علاقه‌مندی‌ها" aria-label="علاقه‌مندی‌ها">❤️<span id="wishlist-count" aria-hidden="true" style="display:none">0</span></button>
+
+<div class="popup" id="cart">
+  <h3>🛒 سبد خرید</h3>
+  <div id="cart-items"></div>
+  <div class="cart-total" id="cart-total">جمع: 0 تومان</div>
+  <div class="checkout-fields">
+    <input type="text" id="co-name" placeholder="نام و نام خانوادگی" autocomplete="name">
+    <input type="tel" id="co-phone" placeholder="شماره تماس" inputmode="tel" autocomplete="tel">
+    <textarea id="co-note" placeholder="آدرس یا توضیح (اختیاری)" rows="2"></textarea>
+  </div>
+  <button class="whatsapp-btn checkout-btn" id="checkout-btn" onclick="sendOrder()" disabled>ثبت سفارش</button>
+  <button class="wa-link-btn" onclick="sendOrderToWhatsapp()">یا ارسال در واتساپ</button>
+</div>
+
+<div class="popup" id="contact">
+  <h3>💬 تماس با ما</h3>
+  <input id="c-name" placeholder="نام">
+  <input id="c-phone" placeholder="شماره تماس">
+  <textarea id="c-msg" placeholder="پیام شما"></textarea>
+  <button class="whatsapp-btn" onclick="sendContact()">ارسال پیام</button>
+</div>
+
+<footer>
+  ⚠️ فروش برای افراد زیر ۱۸ سال مجاز نیست<br>
+  ©️ 2026 دخانیاتی دوکام
+  <br>
+  <button class="footer-admin-btn" onclick="openAdminLogin()">🔐 ورود به پنل مدیریت</button>
+</footer>
+
+<!-- ============ PRODUCT MODAL ============ -->
+<div class="modal-overlay" id="product-modal" onclick="closeModalOutside(event)">
+  <div class="modal-box" onclick="event.stopPropagation()">
+    <button class="modal-close" onclick="closeModal()" aria-label="بستن">✕</button>
+
+    <div class="modal-product">
+      <div class="modal-gallery">
+        <div class="modal-main-img">
+          <img decoding="async" id="modal-main-img" src="" alt="">
+        </div>
+        <div class="modal-thumbs">
+          <div class="modal-thumb active" onclick="selectModalImage(0, this)">
+            <img decoding="async" id="modal-thumb-0" src="" alt="">
+          </div>
+          <div class="modal-thumb" onclick="selectModalImage(1, this)">
+            <img decoding="async" id="modal-thumb-1" src="" alt="">
+          </div>
+          <div class="modal-thumb" onclick="selectModalImage(2, this)">
+            <img decoding="async" id="modal-thumb-2" src="" alt="">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-info">
+        <h2 id="modal-name"></h2>
+        <div class="modal-price" id="modal-price"></div>
+
+        <div class="flavors-section">
+          <h4>🍬 طعم مورد نظر رو انتخاب کن:</h4>
+          <div class="flavors-grid" id="flavors-grid"></div>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:20px">
+          <button class="modal-add-cart" style="flex:1;margin-top:0" onclick="addToCartFromModal()">🛒 افزودن به سبد خرید</button>
+          <button onclick="openShare()" style="padding:16px 20px;background:linear-gradient(135deg,var(--primary),var(--accent));color:#fff;border:none;border-radius:14px;font-size:18px;cursor:pointer;transition:.25s" title="اشتراک‌گذاری" aria-label="اشتراک‌گذاری محصول">📤</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-tabs">
+      <div class="modal-tabs-header">
+        <button class="modal-tab-btn active" onclick="switchModalTab(0, this)">📝 توضیحات</button>
+        <button class="modal-tab-btn" onclick="switchModalTab(1, this)">📋 مشخصات</button>
+        <button class="modal-tab-btn" onclick="switchModalTab(2, this)">💬 نظرات</button>
+      </div>
+
+      <div class="modal-tab-content" id="modal-tab-0">
+        <p>این محصول از بهترین کیفیت برخوردار است و کاملاً اورجینال می‌باشد. تمامی محصولات ما مستقیماً از تولیدکننده تأمین می‌شوند و بدون هیچ واسطه‌ای به دست شما می‌رسند. ارسال سریع، بسته‌بندی مطمئن و ضمانت رضایت مشتری از اولویت‌های اصلی ماست.<br><br>در صورت عدم رضایت از محصول، تا ۲۲ ساعت پس از دریافت، امکان مرجوع کردن کالا وجود دارد.</p>
+      </div>
+
+      <div class="modal-tab-content hidden" id="modal-tab-1">
+        <ul class="modal-specs">
+          <li><strong>نام محصول</strong><span id="modal-spec-name">—</span></li>
+          <li><strong>دسته‌بندی</strong><span>دخانیات</span></li>
+          <li><strong>اصالت</strong><span>اورجینال ✓</span></li>
+          <li><strong>گارانتی</strong><span>ضمانت مرجوع ۲۲ ساعته</span></li>
+          <li><strong>ارسال</strong><span>سراسر کشور</span></li>
+          <li><strong>بسته‌بندی</strong><span>مطمئن و محرمانه</span></li>
+        </ul>
+      </div>
+
+      <div class="modal-tab-content hidden" id="modal-tab-2">
+        <div class="modal-review">
+          <div class="modal-review-header">
+            <span class="modal-review-name">علی رضایی</span>
+            <span class="modal-review-stars">★★★★★</span>
+          </div>
+          <p class="modal-review-text">کیفیت محصول فوق‌العاده بود، سریع ارسال شد و بسته‌بندی خیلی خوبی داشت. حتماً بازم خرید می‌کنم.</p>
+        </div>
+        <div class="modal-review">
+          <div class="modal-review-header">
+            <span class="modal-review-name">محمد کریمی</span>
+            <span class="modal-review-stars">★★★★☆</span>
+          </div>
+          <p class="modal-review-text">محصول اصل بود و طعمش عالی. فقط کمی دیرتر از انتظارم به دستم رسید.</p>
+        </div>
+        <div class="modal-review">
+          <div class="modal-review-header">
+            <span class="modal-review-name">سارا احمدی</span>
+            <span class="modal-review-stars">★★★★★</span>
+          </div>
+          <p class="modal-review-text">از پشتیبانی خوبشون ممنونم، راهنمایی کامل کردن. محصول دقیقاً همون چیزی بود که می‌خواستم.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+<div class="share-options" id="share-options" onclick="closeShare(event)">
+  <div class="share-box" onclick="event.stopPropagation()">
+    <h3>📤 اشتراک‌گذاری محصول</h3>
+    <div class="share-grid">
+      <a class="share-item whatsapp" onclick="shareWhatsApp()">
+        <span class="icon">💬</span>
+        <span>واتساپ</span>
+      </a>
+      <a class="share-item telegram" onclick="shareTelegram()">
+        <span class="icon">✈️</span>
+        <span>تلگرام</span>
+      </a>
+      <a class="share-item copy" onclick="copyLink()">
+        <span class="icon">🔗</span>
+        <span>کپی لینک</span>
+      </a>
+    </div>
+    <button class="share-close" onclick="closeShare({target:{id:'share-options'}})">بستن</button>
+  </div>
+</div>
+
+
+<div class="modal-overlay" id="wishlist-modal" onclick="closeWishlistModalOutside(event)">
+  <div class="modal-box" style="max-width:700px" onclick="event.stopPropagation()">
+    <button class="modal-close" onclick="closeWishlistModal()">✕</button>
+    <h2 style="text-align:center;margin-bottom:20px;color:var(--gold);font-size:22px">❤️ لیست علاقه‌مندی‌ها</h2>
+    <div id="wishlist-items" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px"></div>
+  </div>
+</div>
+
+<!-- ============ USER ACCOUNT MODAL ============ -->
+<div class="modal-overlay" id="user-modal" onclick="closeUserModalOutside(event)">
+  <div class="auth-box" onclick="event.stopPropagation()">
+    <button class="modal-close" onclick="closeUserModal()">✕</button>
+
+    <div id="user-auth-view">
+      <div style="text-align:center;margin-bottom:18px">
+        <div style="font-size:44px;margin-bottom:8px">👤</div>
+        <h2 style="color:var(--gold);font-size:20px">حساب کاربری دوکام</h2>
+        <p style="color:var(--text-dim);font-size:12px;margin-top:6px">سفارش‌هایت را ببین و خرید را سریع‌تر انجام بده</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="auth-tab-login" onclick="switchAuthTab('login')">ورود</button>
+        <button type="button" class="auth-tab" id="auth-tab-register" onclick="switchAuthTab('register')">ثبت‌نام</button>
+      </div>
+
+      <p class="auth-message" id="auth-message"></p>
+
+      <form id="login-form" onsubmit="submitUserLogin(event)">
+        <div class="auth-field">
+          <label for="login-phone">شماره موبایل</label>
+          <input id="login-phone" type="tel" inputmode="tel" autocomplete="username" placeholder="09xxxxxxxxx" required>
+        </div>
+        <div class="auth-field">
+          <label for="login-password">رمز عبور</label>
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="رمز عبور" required>
+        </div>
+        <button type="submit" class="auth-submit" id="login-submit">ورود به حساب</button>
+      </form>
+
+      <form id="register-form" onsubmit="submitUserRegister(event)" style="display:none">
+        <div class="auth-field">
+          <label for="register-name">نام و نام خانوادگی</label>
+          <input id="register-name" type="text" autocomplete="name" placeholder="مثلاً علی رضایی" required>
+        </div>
+        <div class="auth-field">
+          <label for="register-phone">شماره موبایل</label>
+          <input id="register-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="09xxxxxxxxx" required>
+        </div>
+        <div class="auth-field">
+          <label for="register-password">رمز عبور</label>
+          <input id="register-password" type="password" autocomplete="new-password" minlength="6" placeholder="حداقل ۶ کاراکتر" required>
+        </div>
+        <button type="submit" class="auth-submit" id="register-submit">ساخت حساب</button>
+      </form>
+
+      <p class="auth-switch" id="auth-switch">
+        حساب نداری؟ <button type="button" onclick="switchAuthTab('register')">ثبت‌نام کن</button>
+      </p>
+    </div>
+
+    <div id="user-account-view" style="display:none">
+      <div class="account-head">
+        <div class="account-avatar">👤</div>
+        <div>
+          <div class="account-name" id="account-name">—</div>
+          <div class="account-phone" id="account-phone">—</div>
+        </div>
+      </div>
+
+      <div class="account-actions">
+        <button type="button" class="header-btn" onclick="closeUserModal()">🛍️ ادامه خرید</button>
+        <button type="button" class="header-btn" onclick="logoutUser()">🚪 خروج از حساب</button>
+      </div>
+
+      <div class="account-section-title">🧾 سفارش‌های من</div>
+      <div class="my-orders" id="my-orders"></div>
+    </div>
+  </div>
+</div>
+
+
+<div class="admin-overlay" id="admin-login-modal">
+  <div class="admin-login-box">
+    <button class="modal-close" onclick="closeAdminLogin()">✕</button>
+    <div style="text-align:center;margin-bottom:20px">
+      <div style="font-size:50px;margin-bottom:10px">🔐</div>
+      <h2 style="color:var(--gold);font-size:22px;margin-bottom:8px">ورود به پنل ادمین</h2>
+      <p style="color:var(--text-dim);font-size:13px">رمز عبور رو وارد کن</p>
+    </div>
+    <input type="password" id="admin-password" placeholder="رمز عبور"
+           style="width:100%;padding:14px;background:rgba(255,255,255,.05);border:1px solid var(--border);border-radius:12px;color:var(--text);font-family:inherit;font-size:14px;outline:none;margin-bottom:12px"
+           onkeydown="if(event.key==='Enter') checkAdminPassword()">
+    
+    <button id="admin-login-btn" onclick="checkAdminPassword()" style="width:100%;padding:14px;background:linear-gradient(135deg,var(--primary),var(--accent));color:#fff;border:none;border-radius:12px;font-family:inherit;font-weight:800;font-size:14px;cursor:pointer">ورود</button>
+    <p id="lockout-timer" style="text-align:center;color:#ef4444;font-weight:800;font-size:14px;margin-top:12px;display:none"></p>
+  </div>
+</div>
+
+
+<div class="admin-overlay" id="admin-panel">
+  <div class="admin-app">
+    <aside class="admin-side">
+      <div class="admin-brand">
+        <span class="admin-brand-mark">🛍️</span>
+        <div>
+          <div class="admin-brand-name">دوکام</div>
+          <div class="admin-brand-sub">پنل مدیریت</div>
+        </div>
+      </div>
+
+      <nav class="admin-nav">
+        <button type="button" class="admin-nav-btn active" data-admin-tab="dashboard" onclick="switchAdminTab('dashboard', this)"><span class="admin-nav-icon">📊</span><span class="admin-nav-text">داشبورد</span></button>
+        <button type="button" class="admin-nav-btn" data-admin-tab="orders" onclick="switchAdminTab('orders', this)"><span class="admin-nav-icon">🧾</span><span class="admin-nav-text">سفارش‌ها</span><span class="admin-nav-badge" id="nav-orders-badge">0</span></button>
+        <button type="button" class="admin-nav-btn" data-admin-tab="products" onclick="switchAdminTab('products', this)"><span class="admin-nav-icon">📦</span><span class="admin-nav-text">محصولات</span></button>
+        <button type="button" class="admin-nav-btn" data-admin-tab="add" onclick="switchAdminTab('add', this)"><span class="admin-nav-icon">➕</span><span class="admin-nav-text">افزودن محصول</span></button>
+        <button type="button" class="admin-nav-btn" data-admin-tab="users" onclick="switchAdminTab('users', this)"><span class="admin-nav-icon">👥</span><span class="admin-nav-text">کاربران</span><span class="admin-nav-badge" id="nav-users-badge">0</span></button>
+        <button type="button" class="admin-nav-btn" data-admin-tab="tools" onclick="switchAdminTab('tools', this)"><span class="admin-nav-icon">⚙️</span><span class="admin-nav-text">ابزارها</span></button>
+      </nav>
+
+      <div class="admin-side-foot">
+        <button type="button" class="admin-btn-logout" onclick="logoutAdmin()">🚪 خروج</button>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <header class="admin-top">
+        <div>
+          <h2 id="admin-page-title">داشبورد</h2>
+          <p id="admin-page-sub">نمای کلی فروشگاه</p>
+        </div>
+        <div class="admin-top-actions">
+          <button type="button" class="admin-btn-ghost" onclick="refreshAdminData()">🔄 بروزرسانی</button>
+          <button type="button" class="admin-btn-export" onclick="exportProducts()">📥 پشتیبان</button>
+          <button type="button" class="admin-btn-import" onclick="document.getElementById('import-file').click()">📤 بازیابی</button>
+          <input type="file" id="import-file" accept=".json" style="display:none" onchange="importProducts(event)">
+        </div>
+      </header>
+
+      <div class="admin-body">
+
+        <section class="admin-view" id="admin-view-dashboard">
+          <div class="kpi-grid" id="stats-grid"></div>
+          <div class="admin-cols">
+            <div class="admin-card">
+              <div class="admin-card-head">
+                <h3>📈 فروش ۷ روز گذشته</h3>
+                <span class="admin-card-hint">درآمد روزانه، تومان</span>
+              </div>
+              <div class="chart" id="admin-chart"></div>
+            </div>
+            <div class="admin-card">
+              <div class="admin-card-head"><h3>🧭 وضعیت سفارش‌ها</h3></div>
+              <div class="status-breakdown" id="status-breakdown"></div>
+            </div>
+          </div>
+          <div class="admin-cols">
+            <div class="admin-card">
+              <div class="admin-card-head">
+                <h3>🕒 آخرین سفارش‌ها</h3>
+                <button type="button" class="admin-link" onclick="openAdminTab('orders')">مشاهدهٔ همه</button>
+              </div>
+              <div class="recent-orders" id="admin-recent-orders"></div>
+            </div>
+            <div class="admin-card">
+              <div class="admin-card-head"><h3>🏆 پرفروش‌ترین محصولات</h3></div>
+              <div class="top-products-list" id="top-products-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="admin-view hidden" id="admin-view-orders">
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>🧾 سفارش‌ها</h3>
+              <span class="admin-card-hint" id="orders-count-hint">۰ سفارش</span>
+            </div>
+            <div class="admin-toolbar">
+              <input type="search" class="admin-input" id="order-search" placeholder="🔍 جست‌وجو در نام، شماره یا محصول..." oninput="filterOrdersList(this.value)">
+              <select class="admin-select" id="order-status-filter" onchange="filterOrdersStatus(this.value)">
+                <option value="all">همهٔ وضعیت‌ها</option>
+                <option value="pending">در انتظار</option>
+                <option value="confirmed">تأیید شده</option>
+                <option value="sent">ارسال شده</option>
+                <option value="done">تحویل شده</option>
+                <option value="canceled">لغو شده</option>
+              </select>
+              <div class="sales-filters">
+                <button type="button" class="sales-filter-btn active" onclick="filterSales('all', this)">همه</button>
+                <button type="button" class="sales-filter-btn" onclick="filterSales('today', this)">امروز</button>
+                <button type="button" class="sales-filter-btn" onclick="filterSales('week', this)">این هفته</button>
+                <button type="button" class="sales-filter-btn" onclick="filterSales('month', this)">این ماه</button>
+              </div>
+            </div>
+            <div class="sales-list" id="sales-list"></div>
+          </div>
+
+          <div class="admin-card">
+            <div class="admin-card-head"><h3>➕ ثبت سفارش دستی</h3></div>
+            <div class="sale-form-grid">
+              <input type="text" id="sale-name" placeholder="نام مشتری">
+              <select id="sale-product"></select>
+              <input type="number" id="sale-qty" placeholder="تعداد" value="1" min="1">
+              <button type="button" class="btn-add-sale" onclick="addSaleManual()">✓ ثبت سفارش</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="admin-view hidden" id="admin-view-products">
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>📦 لیست محصولات</h3>
+              <button type="button" class="admin-link" onclick="openAdminTab('add')">➕ محصول جدید</button>
+            </div>
+            <div class="admin-search">
+              <input type="text" placeholder="🔍 جست‌وجو در محصولات..." oninput="filterAdminProducts(this.value)">
+            </div>
+            <div id="admin-products-list" class="admin-products-list"></div>
+          </div>
+        </section>
+
+        <section class="admin-view hidden" id="admin-view-add">
+          <div class="admin-card">
+            <div class="admin-card-head"><h3>➕ افزودن محصول تازه</h3></div>
+            <form id="add-product-form" onsubmit="addNewProduct(event)">
+              <div class="admin-form-grid">
+                <div class="admin-form-group">
+                  <label>نام محصول *</label>
+                  <input type="text" id="new-name" required placeholder="مثلاً: کارتریج وزول">
+                </div>
+                <div class="admin-form-group">
+                  <label>قیمت (تومان) *</label>
+                  <input type="number" id="new-price" required placeholder="مثلاً: 250000" min="0">
+                </div>
+                <div class="admin-form-group">
+                  <label>دسته‌بندی *</label>
+                  <select id="new-category" required>
+                    <option value="pod">پاد</option>
+                    <option value="tobacco">تنباکو</option>
+                    <option value="cartridge">کارتریج</option>
+                    <option value="salt">سالت</option>
+                  </select>
+                </div>
+                <div class="admin-form-group">
+                  <label>برچسب (اختیاری)</label>
+                  <select id="new-badge">
+                    <option value="">بدون برچسب</option>
+                    <option value="new">جدید</option>
+                    <option value="special">ویژه</option>
+                    <option value="out">ناموجود</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="admin-form-group">
+                <label>🖼️ عکس اصلی *</label>
+                <div class="img-input-wrapper">
+                  <input type="text" id="new-img" placeholder="URL عکس یا فایل آپلود کن">
+                  <label class="upload-btn" for="file-img-1">
+                    📁 آپلود
+                    <input type="file" id="file-img-1" accept="image/*" onchange="handleImageUpload(event, 'new-img', 'preview-1')" style="display:none">
+                  </label>
+                </div>
+                <div class="img-preview" id="preview-1"></div>
+              </div>
+
+              <div class="admin-form-group">
+                <label>🖼️ عکس ۲ (اختیاری)</label>
+                <div class="img-input-wrapper">
+                  <input type="text" id="new-img2" placeholder="URL عکس یا فایل آپلود کن">
+                  <label class="upload-btn" for="file-img-2">
+                    📁 آپلود
+                    <input type="file" id="file-img-2" accept="image/*" onchange="handleImageUpload(event, 'new-img2', 'preview-2')" style="display:none">
+                  </label>
+                </div>
+                <div class="img-preview" id="preview-2"></div>
+              </div>
+
+              <div class="admin-form-group">
+                <label>🖼️ عکس ۳ (اختیاری)</label>
+                <div class="img-input-wrapper">
+                  <input type="text" id="new-img3" placeholder="URL عکس یا فایل آپلود کن">
+                  <label class="upload-btn" for="file-img-3">
+                    📁 آپلود
+                    <input type="file" id="file-img-3" accept="image/*" onchange="handleImageUpload(event, 'new-img3', 'preview-3')" style="display:none">
+                  </label>
+                </div>
+                <div class="img-preview" id="preview-3"></div>
+              </div>
+
+              <div class="admin-form-group">
+                <label>توضیحات کوتاه (اختیاری)</label>
+                <input type="text" id="new-note" placeholder="مثلاً: کارتریج اصلی با کیفیت عالی">
+              </div>
+
+              <div class="admin-form-actions">
+                <button type="submit" class="admin-btn-save">💾 ذخیره محصول</button>
+                <button type="reset" class="admin-btn-reset" onclick="clearAllPreviews()">🔄 پاک کردن فرم</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section class="admin-view hidden" id="admin-view-users">
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>👥 کاربران سایت</h3>
+              <span class="admin-card-hint" id="users-count-hint">۰ کاربر</span>
+            </div>
+            <div class="admin-search">
+              <input type="text" placeholder="🔍 جست‌وجو در نام یا شماره..." oninput="filterAdminUsers(this.value)">
+            </div>
+            <div class="admin-users-list" id="admin-users-list"></div>
+          </div>
+        </section>
+
+        <section class="admin-view hidden" id="admin-view-tools">
+          <div class="admin-cols">
+            <div class="admin-card">
+              <div class="admin-card-head"><h3>💾 پشتیبان‌گیری</h3></div>
+              <p class="admin-note">همهٔ محصولات را در یک فایل JSON ذخیره کن و یک نسخهٔ امن نگه دار.</p>
+              <button type="button" class="admin-btn-export" onclick="exportProducts()">📥 دریافت فایل پشتیبان</button>
+            </div>
+            <div class="admin-card">
+              <div class="admin-card-head"><h3>📤 بازیابی</h3></div>
+              <p class="admin-note">فایل پشتیبان را برگردان تا محصولات قبلی جایگزین شوند.</p>
+              <button type="button" class="admin-btn-import" onclick="document.getElementById('import-file').click()">📤 انتخاب فایل پشتیبان</button>
+            </div>
+          </div>
+          <div class="admin-card">
+            <div class="admin-card-head"><h3>🧩 اطلاعات سیستم</h3></div>
+            <div class="admin-info-list" id="admin-info-list"></div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+</div>
+
+<script src="assets/js/app.js"></script>
+
+</body>
+</html>

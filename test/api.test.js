@@ -63,9 +63,14 @@ before(async () => {
   throw new Error('server did not start');
 });
 
-after(() => {
-  child?.kill();
-  fs.rmSync(TMP, { recursive: true, force: true });
+after(async () => {
+  if (child) {
+    const exited = new Promise(resolve => child.once('exit', resolve));
+    child.kill();
+    await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 3000))]);
+  }
+  // Windows keeps a handle on files for a moment after the process ends.
+  fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('health reports counts', async () => {
@@ -134,6 +139,15 @@ test('logs in and reports the session', async () => {
   const setCookie = res.headers.getSetCookie()[0];
   assert.match(setCookie, /HttpOnly/);
   assert.match(setCookie, /SameSite=Strict/);
+  assert.deepEqual((await request('/api/admin/session')).data, { admin: true });
+});
+
+test('admin login accepts the admin phone and rejects a wrong one', async () => {
+  const wrong = await request('/api/admin/login', { method: 'POST', body: { password: PASSWORD, phone: '09120000000' } });
+  assert.equal(wrong.status, 401);
+
+  const right = await request('/api/admin/login', { method: 'POST', body: { password: PASSWORD, phone: '09122722912' } });
+  assert.equal(right.status, 200);
   assert.deepEqual((await request('/api/admin/session')).data, { admin: true });
 });
 
@@ -262,4 +276,157 @@ test('locks out repeated wrong passwords', async () => {
   assert.equal(last.status, 429);
   assert.ok(Number(last.headers.get('retry-after')) > 0);
   assert.match(last.data.error, /صبر/);
+});
+
+/* ---------------------------------------------------------------- accounts */
+
+let userCookie = '';
+
+async function asUser(pathname, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body !== undefined) headers['content-type'] = 'application/json';
+  if (userCookie) headers.cookie = userCookie;
+  const res = await fetch(BASE + pathname, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    redirect: 'manual',
+  });
+  const setCookie = typeof res.headers.getSetCookie === 'function'
+    ? res.headers.getSetCookie()
+    : [res.headers.get('set-cookie') || ''];
+  const session = setCookie.find(c => c.startsWith('dookam_user='));
+  if (session) {
+    const pair = session.split(';')[0];
+    userCookie = pair.endsWith('dookam_user=') ? '' : pair;
+  }
+  const raw = await res.text();
+  let data = raw;
+  try { data = JSON.parse(raw); } catch {}
+  return { status: res.status, data, headers: res.headers };
+}
+
+test('nobody is signed in at the start', async () => {
+  const res = await asUser('/api/auth/session');
+  assert.equal(res.status, 200);
+  assert.equal(res.data.user, null);
+});
+
+test('registration rejects weak input', async () => {
+  const cases = [
+    { name: 'ع', phone: '09121110000', password: 'secret123' },
+    { name: 'علی تست', phone: '12345', password: 'secret123' },
+    { name: 'علی تست', phone: '09121110000', password: '123' },
+  ];
+  for (const body of cases) {
+    const res = await asUser('/api/auth/register', { method: 'POST', body });
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.ok(res.data.error);
+  }
+});
+
+test('registers a customer and opens a session', async () => {
+  const res = await asUser('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'علی تست', phone: '09121110000', password: 'secret123' },
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.data.user.name, 'علی تست');
+  assert.equal(res.data.user.phone, '09121110000');
+  assert.ok(res.data.user.id);
+  assert.equal(res.data.user.hash, undefined);
+  assert.match(res.headers.getSetCookie()[0], /HttpOnly/);
+
+  const session = await asUser('/api/auth/session');
+  assert.equal(session.data.user.phone, '09121110000');
+});
+
+test('rejects a duplicate phone number', async () => {
+  const res = await asUser('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'کسی دیگر', phone: '09121110000', password: 'another123' },
+  });
+  assert.equal(res.status, 409);
+});
+
+test('logs out and logs back in', async () => {
+  assert.equal((await asUser('/api/auth/logout', { method: 'POST', body: {} })).status, 200);
+  assert.equal((await asUser('/api/auth/session')).data.user, null);
+
+  const wrong = await asUser('/api/auth/login', { method: 'POST', body: { phone: '09121110000', password: 'nope-nope' } });
+  assert.equal(wrong.status, 401);
+
+  const ok = await asUser('/api/auth/login', { method: 'POST', body: { phone: '09121110000', password: 'secret123' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.user.name, 'علی تست');
+  assert.equal((await asUser('/api/auth/session')).data.user.phone, '09121110000');
+});
+
+test('accepts Persian digits and +98 phone numbers', async () => {
+  const registered = await asUser('/api/auth/register', {
+    method: 'POST',
+    body: { name: 'مینا', phone: '۰۹۱۲۳۳۳۴۴۴۴', password: 'persian123' },
+  });
+  assert.equal(registered.status, 201);
+  assert.equal(registered.data.user.phone, '09123334444');
+
+  assert.equal((await asUser('/api/auth/logout', { method: 'POST', body: {} })).status, 200);
+  const login = await asUser('/api/auth/login', { method: 'POST', body: { phone: '+989123334444', password: 'persian123' } });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.user.phone, '09123334444');
+});
+
+test('orders placed while signed in are linked to the customer', async () => {
+  const products = (await request('/api/products')).data;
+  const placed = await asUser('/api/orders', {
+    method: 'POST',
+    body: { items: [{ productId: products[0].id, quantity: 1 }] },
+  });
+  assert.equal(placed.status, 201);
+
+  const mine = await asUser('/api/auth/orders');
+  assert.equal(mine.status, 200);
+  assert.equal(mine.data.length, 1);
+  assert.equal(mine.data[0].id, placed.data.id);
+  assert.equal(mine.data[0].customerName, 'مینا');
+  assert.equal(mine.data[0].phone, '09123334444');
+  assert.ok(mine.data[0].userId);
+});
+
+test('a customer cannot see somebody else orders', async () => {
+  assert.equal((await asUser('/api/auth/logout', { method: 'POST', body: {} })).status, 200);
+  const login = await asUser('/api/auth/login', { method: 'POST', body: { phone: '09121110000', password: 'secret123' } });
+  assert.equal(login.status, 200);
+  const mine = await asUser('/api/auth/orders');
+  assert.equal(mine.status, 200);
+  assert.equal(mine.data.length, 0);
+});
+
+test('guest orders never appear in a customer account', async () => {
+  const products = (await request('/api/products')).data;
+  const guest = await request('/api/orders', {
+    method: 'POST',
+    body: { customerName: 'مهمان', phone: '09129999999', items: [{ productId: products[0].id, quantity: 1 }] },
+  });
+  assert.equal(guest.status, 201);
+  const mine = await asUser('/api/auth/orders');
+  assert.equal(mine.data.length, 0);
+});
+
+test('the customer login form signs the admin into the panel', async () => {
+  const wrong = await asUser('/api/auth/login', { method: 'POST', body: { phone: '09120000000', password: PASSWORD } });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.data.admin, undefined);
+
+  const res = await request('/api/auth/login', { method: 'POST', body: { phone: '09122722912', password: PASSWORD } });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.admin, true);
+  assert.equal(res.data.user, undefined);
+  const sessionCookie = res.headers.getSetCookie().find(c => c.startsWith('dookam_session='));
+  assert.ok(sessionCookie, 'admin session cookie must be set');
+  assert.match(sessionCookie, /HttpOnly/);
+
+  assert.deepEqual((await request('/api/admin/session')).data, { admin: true });
+  assert.equal((await request('/api/admin/orders')).status, 200);
+  assert.equal((await request('/api/admin/logout', { method: 'POST', body: {} })).status, 200);
 });

@@ -5,11 +5,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { spawn } = require('node:child_process');
+const { createStore } = require('./db');
 
 const ROOT = __dirname;
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const DB_FILE = path.join(DATA_DIR, 'store.json');
 const PASS_FILE = path.join(DATA_DIR, 'admin-password.txt');
+const PHONE_FILE = path.join(DATA_DIR, 'admin-phone.txt');
 const SEED_FILE = process.env.SEED_FILE || path.join(ROOT, 'product.seed.json');
 const PORT = Number(process.env.PORT || 3000);
 const SESSION_TTL = 8 * 60 * 60 * 1000;
@@ -21,9 +23,31 @@ const BADGES = ['', 'جدید', 'ویژه', 'ناموجود'];
 const BADGE_CLASSES = ['', 'badge', 'badge out'];
 
 const sessions = new Map();
+const userSessions = new Map();
 const failures = new Map();
 
-/* ------------------------------------------------------------------ password */
+/* -------------------------------------------------------------------- digits */
+
+const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+function normalizePhone(value) {
+  const raw = String(value == null ? '' : value);
+  let digits = '';
+  for (const char of raw) {
+    const fa = FA_DIGITS.indexOf(char);
+    const ar = AR_DIGITS.indexOf(char);
+    if (fa > -1) digits += fa;
+    else if (ar > -1) digits += ar;
+    else if (char >= '0' && char <= '9') digits += char;
+  }
+  if (digits.startsWith('0098')) digits = digits.slice(4);
+  else if (digits.startsWith('98') && digits.length === 12) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith('9')) digits = '0' + digits;
+  return digits;
+}
+
+/* --------------------------------------------------------- admin identity */
 
 function loadPassword() {
   if (process.env.ADMIN_PASSWORD) return process.env.ADMIN_PASSWORD;
@@ -38,44 +62,28 @@ function loadPassword() {
   return generated;
 }
 
+// The admin also has a phone number so the normal customer login form can be
+// used to reach the admin panel. Set ADMIN_PHONE or data/admin-phone.txt.
+function loadAdminPhone() {
+  if (process.env.ADMIN_PHONE) return normalizePhone(process.env.ADMIN_PHONE);
+  try {
+    const saved = fs.readFileSync(PHONE_FILE, 'utf8').trim();
+    if (saved) return normalizePhone(saved);
+  } catch {}
+  return '09122722912';
+}
+
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const ADMIN_PASSWORD = loadPassword();
+const ADMIN_PHONE = loadAdminPhone();
 
 /* ---------------------------------------------------------------------- store */
 
-function freshDb() {
-  return { products: [], orders: [], meta: {} };
-}
-
-function readDb() {
-  let raw;
-  try {
-    raw = fs.readFileSync(DB_FILE, 'utf8');
-  } catch {
-    return freshDb();
-  }
-  let db;
-  try {
-    db = JSON.parse(raw);
-  } catch {
-    // Keep the damaged file instead of silently discarding the shop data.
-    const backup = `${DB_FILE}.broken-${Date.now()}`;
-    fs.renameSync(DB_FILE, backup);
-    console.error(`store.json was invalid, moved to ${backup}`);
-    return freshDb();
-  }
-  if (!db || typeof db !== 'object') return freshDb();
-  if (!Array.isArray(db.products)) db.products = [];
-  if (!Array.isArray(db.orders)) db.orders = [];
-  if (!db.meta || typeof db.meta !== 'object') db.meta = {};
-  return db;
-}
-
-function writeDb(db) {
-  const tmp = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DB_FILE);
-}
+// Everything lives in data/dookam.db (SQLite). db.js falls back to store.json
+// automatically on Node builds without node:sqlite.
+const store = createStore({ dataDir: DATA_DIR, jsonFile: DB_FILE });
+const readDb = store.readDb;
+const writeDb = store.writeDb;
 
 function seedProducts(db) {
   if (db.meta.seeded || db.products.length || !fs.existsSync(SEED_FILE)) return db;
@@ -96,6 +104,64 @@ function seedProducts(db) {
 /* ---------------------------------------------------------------- validation */
 
 const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+
+/* ------------------------------------------------------------------- accounts */
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyPassword(password, record) {
+  if (!record || !record.salt || !record.hash) return false;
+  let computed;
+  try {
+    computed = crypto.scryptSync(password, record.salt, 64);
+  } catch {
+    return false;
+  }
+  const stored = Buffer.from(record.hash, 'hex');
+  if (stored.length !== computed.length) return false;
+  return crypto.timingSafeEqual(stored, computed);
+}
+
+// Compare a plain secret without leaking its length through timing.
+function secretMatches(given, expected) {
+  return crypto.timingSafeEqual(
+    crypto.createHash('sha256').update(String(given == null ? '' : given)).digest(),
+    crypto.createHash('sha256').update(String(expected == null ? '' : expected)).digest(),
+  );
+}
+
+function publicUser(user) {
+  return { id: user.id, name: user.name, phone: user.phone, createdAt: user.createdAt };
+}
+
+function userToken(req) {
+  const match = req.headers.cookie?.match(/(?:^|; )dookam_user=([^;]+)/);
+  return match ? match[1] : '';
+}
+
+function currentUser(req) {
+  const token = userToken(req);
+  if (!token) return null;
+  const session = userSessions.get(token);
+  if (!session) return null;
+  if (session.expiry < Date.now()) {
+    userSessions.delete(token);
+    return null;
+  }
+  const db = readDb();
+  return db.users.find(u => u.id === session.userId) || null;
+}
+
+function userCookie(token) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  return {
+    'Set-Cookie': `dookam_user=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL / 1000}${secure}`,
+  };
+}
 
 function safeUrl(value) {
   const url = text(value, 2000);
@@ -238,21 +304,29 @@ function clientIp(req) {
 }
 
 function lockedFor(req) {
-  const entry = failures.get(clientIp(req));
+  return lockedForScope(req, 'admin');
+}
+
+function lockedForScope(req, scope) {
+  const entry = failures.get(`${scope}:${clientIp(req)}`);
   if (!entry) return 0;
   const left = entry.until - Date.now();
   return left > 0 ? Math.ceil(left / 1000) : 0;
 }
 
 function noteFailure(req) {
-  const ip = clientIp(req);
-  const entry = failures.get(ip) || { count: 0, until: 0 };
+  return noteFailureScope(req, 'admin');
+}
+
+function noteFailureScope(req, scope) {
+  const key = `${scope}:${clientIp(req)}`;
+  const entry = failures.get(key) || { count: 0, until: 0 };
   entry.count += 1;
   if (entry.count >= MAX_FAILS) {
     entry.until = Date.now() + LOCKOUT_MS;
     entry.count = 0;
   }
-  failures.set(ip, entry);
+  failures.set(key, entry);
 }
 
 function sessionToken(req) {
@@ -291,9 +365,31 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
 };
 const BLOCKED_DIRS = new Set(['data', 'tools', 'test', 'node_modules', '.git']);
-const BLOCKED_FILES = new Set(['server.js', 'package.json', 'package-lock.json', 'product.seed.json', 'BACKEND.md', 'README.md', 'START.cmd']);
+const BLOCKED_FILES = new Set(['server.js', 'db.js', 'package.json', 'package-lock.json', 'product.seed.json', 'BACKEND.md', 'README.md', 'start.bat', 'ht.ml.html']);
+const HOME_PAGE = 'index.html';
+
+// Browsers get a styled 404 page; API and asset requests keep the JSON answer.
+function sendNotFound(req, res) {
+  const acceptsHtml = req.method === 'GET' && /\btext\/html\b/.test(req.headers.accept || '');
+  if (!acceptsHtml) return json(res, 404, { error: 'Not found' });
+  try {
+    const body = fs.readFileSync(path.join(ROOT, '404.html'));
+    res.writeHead(404, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': body.length,
+      'Cache-Control': 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'SAMEORIGIN',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    });
+    return res.end(body);
+  } catch {
+    return json(res, 404, { error: 'Not found' });
+  }
+}
 
 function serveFile(req, res, pathname) {
   let decoded;
@@ -302,24 +398,24 @@ function serveFile(req, res, pathname) {
   } catch {
     return json(res, 400, { error: 'آدرس نامعتبر است' });
   }
-  const relative = decoded === '/' || decoded === '' ? 'ht.ml.html' : decoded.replace(/^\/+/, '');
+  const relative = decoded === '/' || decoded === '' ? HOME_PAGE : decoded.replace(/^\/+/, '');
   const file = path.resolve(ROOT, relative);
-  if (!file.startsWith(ROOT + path.sep)) return json(res, 404, { error: 'Not found' });
+  if (!file.startsWith(ROOT + path.sep)) return sendNotFound(req, res);
 
   const segments = path.relative(ROOT, file).split(path.sep);
   if (segments.some(part => part.startsWith('.') || BLOCKED_DIRS.has(part)) || BLOCKED_FILES.has(segments.at(-1))) {
-    return json(res, 404, { error: 'Not found' });
+    return sendNotFound(req, res);
   }
 
   const ext = path.extname(file).toLowerCase();
-  if (!MIME[ext]) return json(res, 404, { error: 'Not found' });
+  if (!MIME[ext]) return sendNotFound(req, res);
   let stat;
   try {
     stat = fs.statSync(file);
   } catch {
-    return json(res, 404, { error: 'Not found' });
+    return sendNotFound(req, res);
   }
-  if (!stat.isFile()) return json(res, 404, { error: 'Not found' });
+  if (!stat.isFile()) return sendNotFound(req, res);
 
   const etag = `W/"${stat.size.toString(16)}-${stat.mtimeMs.toString(16)}"`;
   if (req.headers['if-none-match'] === etag) {
@@ -332,9 +428,13 @@ function serveFile(req, res, pathname) {
   const gzip = compressible && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
   const headers = {
     'Content-Type': type,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+    // Code files must revalidate so a browser never runs a stale page after an
+    // update; images and fonts are safe to keep for a day.
+    'Cache-Control': /^\.(html|css|js)$/.test(ext) ? 'no-cache' : 'public, max-age=86400',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     ETag: etag,
   };
 
@@ -412,14 +512,135 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/orders' && req.method === 'POST') {
       const data = await readBody(req);
       const db = readDb();
-      const order = makeOrder(db, data);
+      const user = currentUser(req);
+      // A signed-in customer does not need to retype their name and phone.
+      const payload = { ...data };
+      if (user) {
+        if (!text(payload.customerName, 120)) payload.customerName = user.name;
+        if (!text(payload.phone, 40)) payload.phone = user.phone;
+      }
+      const order = makeOrder(db, payload);
+      if (user) order.userId = user.id;
       db.orders.push(order);
       writeDb(db);
       return json(res, 201, { id: order.id, total: order.total, status: order.status });
     }
 
+    /* ------------------------------------------------------------- accounts */
+
+    if (pathname === '/api/auth/session' && req.method === 'GET') {
+      const user = currentUser(req);
+      return json(res, 200, { user: user ? publicUser(user) : null });
+    }
+
+    if (pathname === '/api/auth/register' && req.method === 'POST') {
+      const data = await readBody(req);
+      const name = text(data.name, 60);
+      const phone = normalizePhone(data.phone);
+      const password = typeof data.password === 'string' ? data.password : '';
+
+      if (name.length < 2) return json(res, 400, { error: 'نام را کامل وارد کن' });
+      if (!/^0\d{9,10}$/.test(phone)) return json(res, 400, { error: 'شماره موبایل معتبر وارد کن' });
+      if (password.length < 6) return json(res, 400, { error: 'رمز عبور حداقل ۶ کاراکتر باشد' });
+      if (password.length > 200) return json(res, 400, { error: 'رمز عبور خیلی طولانی است' });
+
+      const db = readDb();
+      if (db.users.some(u => u.phone === phone)) {
+        return json(res, 409, { error: 'این شماره قبلاً ثبت‌نام کرده است' });
+      }
+      const { salt, hash } = hashPassword(password);
+      const now = new Date().toISOString();
+      const user = {
+        id: crypto.randomUUID(),
+        name,
+        phone,
+        salt,
+        hash,
+        createdAt: now,
+        lastLoginAt: now,
+      };
+      db.users.push(user);
+      writeDb(db);
+
+      const token = crypto.randomBytes(32).toString('hex');
+      userSessions.set(token, { userId: user.id, expiry: Date.now() + SESSION_TTL });
+      return json(res, 201, { ok: true, user: publicUser(user) }, userCookie(token));
+    }
+
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      const wait = lockedForScope(req, 'user');
+      if (wait) {
+        return json(res, 429, { error: `تلاش‌های زیاد. ${wait} ثانیه صبر کن.`, retryAfter: wait }, { 'Retry-After': String(wait) });
+      }
+      const data = await readBody(req);
+      const phone = normalizePhone(data.phone);
+      const password = typeof data.password === 'string' ? data.password : '';
+      // The admin can sign in to the panel straight from the customer login
+      // form by using the admin phone number and admin password.
+      if (phone && phone === ADMIN_PHONE && secretMatches(data.password, ADMIN_PASSWORD)) {
+        failures.delete(`user:${clientIp(req)}`);
+        const adminToken = crypto.randomBytes(32).toString('hex');
+        sessions.set(adminToken, Date.now() + SESSION_TTL);
+        const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        return json(res, 200, { ok: true, admin: true }, {
+          'Set-Cookie': `dookam_session=${adminToken}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL / 1000}${secure}`,
+        });
+      }
+      const db = readDb();
+      const user = db.users.find(u => u.phone === phone);
+
+      if (!user || !verifyPassword(password, user)) {
+        noteFailureScope(req, 'user');
+        const retry = lockedForScope(req, 'user');
+        if (retry) {
+          return json(res, 429, { error: `تلاش‌های زیاد. ${retry} ثانیه صبر کن.`, retryAfter: retry }, { 'Retry-After': String(retry) });
+        }
+        return json(res, 401, {
+          error: 'شماره یا رمز عبور اشتباه است',
+          attemptsLeft: MAX_FAILS - (failures.get(`user:${clientIp(req)}`)?.count ?? 0),
+        });
+      }
+
+      failures.delete(`user:${clientIp(req)}`);
+      user.lastLoginAt = new Date().toISOString();
+      writeDb(db);
+      const token = crypto.randomBytes(32).toString('hex');
+      userSessions.set(token, { userId: user.id, expiry: Date.now() + SESSION_TTL });
+      return json(res, 200, { ok: true, user: publicUser(user) }, userCookie(token));
+    }
+
+    if (pathname === '/api/auth/logout' && req.method === 'POST') {
+      const token = userToken(req);
+      if (token) userSessions.delete(token);
+      return json(res, 200, { ok: true }, {
+        'Set-Cookie': 'dookam_user=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0',
+      });
+    }
+
+    if (pathname === '/api/auth/orders' && req.method === 'GET') {
+      const user = currentUser(req);
+      if (!user) return json(res, 401, { error: 'برای دیدن سفارش‌ها وارد شو' });
+      const orders = readDb().orders
+        .filter(o => o.userId === user.id || o.phone === user.phone)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      return json(res, 200, orders);
+    }
+
     if (pathname === '/api/admin/session' && req.method === 'GET') {
       return json(res, 200, { admin: isAdmin(req) });
+    }
+
+    if (pathname === '/api/admin/info' && req.method === 'GET') {
+      if (!requireAdmin(req, res)) return;
+      const db = readDb();
+      return json(res, 200, {
+        storage: store.kind,
+        file: path.basename(store.file),
+        node: process.version,
+        products: db.products.length,
+        orders: db.orders.length,
+        users: db.users.length,
+      });
     }
 
     if (pathname === '/api/admin/login' && req.method === 'POST') {
@@ -428,18 +649,19 @@ const server = http.createServer(async (req, res) => {
         return json(res, 429, { error: `تلاش‌های زیاد. ${wait} ثانیه صبر کن.`, retryAfter: wait }, { 'Retry-After': String(wait) });
       }
       const data = await readBody(req);
-      const given = Buffer.from(String(data.password || ''));
-      const expected = Buffer.from(ADMIN_PASSWORD);
-      const ok = given.length === expected.length && crypto.timingSafeEqual(given, expected);
+      // The phone is optional here: the dedicated admin modal only asks for the
+      // password, but the customer login form sends both.
+      const givenPhone = data.phone === undefined ? '' : normalizePhone(data.phone);
+      const ok = secretMatches(data.password, ADMIN_PASSWORD) && (!givenPhone || givenPhone === ADMIN_PHONE);
       if (!ok) {
         noteFailure(req);
         const wait = lockedFor(req);
         if (wait) {
           return json(res, 429, { error: `تلاش‌های زیاد. ${wait} ثانیه صبر کن.`, retryAfter: wait }, { 'Retry-After': String(wait) });
         }
-        return json(res, 401, { error: 'رمز عبور اشتباه است', attemptsLeft: MAX_FAILS - (failures.get(clientIp(req))?.count ?? 0) });
+        return json(res, 401, { error: 'رمز عبور اشتباه است', attemptsLeft: MAX_FAILS - (failures.get(`admin:${clientIp(req)}`)?.count ?? 0) });
       }
-      failures.delete(clientIp(req));
+      failures.delete(`admin:${clientIp(req)}`);
       const token = crypto.randomBytes(32).toString('hex');
       sessions.set(token, Date.now() + SESSION_TTL);
       const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
@@ -495,7 +717,48 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (pathname === '/api/admin/users' && req.method === 'GET') {
+      if (!requireAdmin(req, res)) return;
+      const db = readDb();
+      const spent = new Map();
+      const counted = new Map();
+      for (const order of db.orders) {
+        if (!order.userId) continue;
+        counted.set(order.userId, (counted.get(order.userId) || 0) + 1);
+        if (order.status === 'canceled') continue;
+        spent.set(order.userId, (spent.get(order.userId) || 0) + (Number(order.total) || 0));
+      }
+      const users = db.users.map(user => ({
+        id: user.id,
+        name: user.name,
+        phone: user.phone,
+        createdAt: user.createdAt || '',
+        lastLoginAt: user.lastLoginAt || '',
+        orders: counted.get(user.id) || 0,
+        spent: spent.get(user.id) || 0,
+      }));
+      return json(res, 200, users);
+    }
+
+    const userMatch = pathname.match(/^\/api\/admin\/users\/([\w-]{1,64})$/);
+    if (userMatch && req.method === 'DELETE') {
+      if (!requireAdmin(req, res)) return;
+      const db = readDb();
+      const index = db.users.findIndex(u => u.id === userMatch[1]);
+      if (index === -1) return json(res, 404, { error: 'کاربر پیدا نشد' });
+      db.users.splice(index, 1);
+      for (const order of db.orders) if (order.userId === userMatch[1]) delete order.userId;
+      writeDb(db);
+      return json(res, 200, { ok: true });
+    }
+
     if (pathname.startsWith('/api/')) return json(res, 404, { error: 'مسیر پیدا نشد' });
+
+    // The single-file page was split into index.html + assets; keep old links working.
+    if (pathname === '/ht.ml.html' || pathname === '/ht.ml') {
+      res.writeHead(301, { Location: '/' });
+      return res.end();
+    }
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return json(res, 405, { error: 'Method not allowed' }, { Allow: 'GET,HEAD' });
@@ -514,6 +777,7 @@ const server = http.createServer(async (req, res) => {
 setInterval(() => {
   const now = Date.now();
   for (const [token, expiry] of sessions) if (expiry < now) sessions.delete(token);
+  for (const [token, session] of userSessions) if (session.expiry < now) userSessions.delete(token);
   for (const [ip, entry] of failures) if (entry.until && entry.until < now) failures.delete(ip);
 }, 10 * 60 * 1000).unref();
 
@@ -528,8 +792,12 @@ server.on('error', error => {
 server.listen(PORT, () => {
   seedProducts(readDb());
   const url = `http://localhost:${PORT}`;
+  const storage = store.kind === 'sqlite'
+    ? `SQLite database (${path.basename(store.file)})`
+    : `JSON file (${path.basename(store.file)})`;
   console.log('');
   console.log(`  Dookam is running at ${url}`);
+  console.log(`  Storage: ${storage}`);
   console.log(`  Admin password: ${ADMIN_PASSWORD}`);
   console.log('  (click "درباره ما" 6 times to open the admin panel)');
   console.log('');
@@ -543,8 +811,14 @@ server.listen(PORT, () => {
 });
 
 const shutdown = () => {
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 3000).unref();
+  server.close(() => {
+    store.close();
+    process.exit(0);
+  });
+  setTimeout(() => {
+    store.close();
+    process.exit(0);
+  }, 3000).unref();
 };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

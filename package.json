@@ -11,6 +11,10 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "seed": "node tools/extract-seed.js",
+    "split": "node tools/split-page.js",
+    "verify": "node tools/check-site.js",
+    "password": "node tools/set-password.mjs",
+    "admin": "node tools/set-admin.mjs",
     "test": "node --test test/"
   }
 }
