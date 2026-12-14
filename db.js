@@ -70,9 +70,11 @@ CREATE TABLE IF NOT EXISTS products (
   badge      TEXT NOT NULL DEFAULT '',
   badge_class TEXT NOT NULL DEFAULT '',
   note       TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
   disabled   INTEGER NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0,
-  hidden     INTEGER NOT NULL DEFAULT 0
+  hidden     INTEGER NOT NULL DEFAULT 0,
+  stock      INTEGER NOT NULL DEFAULT -1
 );
 CREATE TABLE IF NOT EXISTS users (
   id            TEXT PRIMARY KEY,
@@ -92,7 +94,11 @@ CREATE TABLE IF NOT EXISTS orders (
   status        TEXT NOT NULL DEFAULT 'pending',
   note          TEXT NOT NULL DEFAULT '',
   created_at    TEXT NOT NULL DEFAULT '',
-  user_id       TEXT
+  user_id       TEXT,
+  subtotal      INTEGER NOT NULL DEFAULT 0,
+  shipping      INTEGER NOT NULL DEFAULT 0,
+  discount      INTEGER NOT NULL DEFAULT 0,
+  coupon        TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_users_phone ON users (phone);
@@ -112,14 +118,34 @@ function createSqliteStore(dir, jsonFile, sqlite) {
   const db = new sqlite.DatabaseSync(file);
   db.exec(SCHEMA);
 
+  // Databases created by an older version are missing the columns added for
+  // stock control, shipping, coupons and discounts. Add them in place so no
+  // shop data is ever dropped by an upgrade.
+  function ensureColumn(table, column, definition) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (columns.some(c => c.name === column)) return;
+    try {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+      console.log(`Added ${table}.${column} to the database`);
+    } catch (error) {
+      console.error(`Could not add ${table}.${column}: ${error.message}`);
+    }
+  }
+  ensureColumn('products', 'stock', 'INTEGER NOT NULL DEFAULT -1');
+  ensureColumn('products', 'description', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('orders', 'subtotal', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'shipping', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'discount', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('orders', 'coupon', "TEXT NOT NULL DEFAULT ''");
+
   const insertProduct = db.prepare(`INSERT INTO products
-    (id, name, price, category, img, img2, img3, badge, badge_class, note, disabled, sort_order, hidden)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, name, price, category, img, img2, img3, badge, badge_class, note, description, disabled, sort_order, hidden, stock)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insertUser = db.prepare(`INSERT INTO users
     (id, name, phone, salt, hash, created_at, last_login_at) VALUES (?, ?, ?, ?, ?, ?, ?)`);
   const insertOrder = db.prepare(`INSERT INTO orders
-    (id, customer_name, phone, items, total, status, note, created_at, user_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, customer_name, phone, items, total, status, note, created_at, user_id, subtotal, shipping, discount, coupon)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insertMeta = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)');
 
   function readDb() {
@@ -138,8 +164,10 @@ function createSqliteStore(dir, jsonFile, sqlite) {
           badge: row.badge || '',
           badgeClass: row.badge_class || '',
           note: row.note || '',
+          description: row.description || '',
           disabled: !!row.disabled,
           order: int(row.sort_order),
+          stock: row.stock === null || row.stock === undefined ? -1 : int(row.stock, -1),
         };
         if (row.hidden) product.hidden = true;
         return product;
@@ -160,6 +188,10 @@ function createSqliteStore(dir, jsonFile, sqlite) {
           status: row.status || 'pending',
           note: row.note || '',
           createdAt: row.created_at || '',
+          subtotal: int(row.subtotal),
+          shipping: int(row.shipping),
+          discount: int(row.discount),
+          coupon: row.coupon || '',
         };
         if (row.user_id) order.userId = row.user_id;
         return order;
@@ -201,9 +233,11 @@ function createSqliteStore(dir, jsonFile, sqlite) {
           str(item.badge),
           str(item.badgeClass),
           str(item.note),
+          str(item.description),
           item.disabled ? 1 : 0,
           int(item.order, index),
           item.hidden ? 1 : 0,
+          item.stock === undefined || item.stock === null ? -1 : int(item.stock, -1),
         );
       }
       for (const user of data.users) {
@@ -228,6 +262,10 @@ function createSqliteStore(dir, jsonFile, sqlite) {
           str(order.note),
           str(order.createdAt),
           order.userId ? str(order.userId) : null,
+          int(order.subtotal, int(order.total)),
+          int(order.shipping),
+          int(order.discount),
+          str(order.coupon),
         );
       }
       for (const [key, value] of Object.entries(data.meta)) insertMeta.run(String(key), String(value));

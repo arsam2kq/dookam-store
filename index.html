@@ -60,16 +60,17 @@
   </div>
 </div>
 
-<header>
+<header id="top">
   <div class="brand" id="brand-logo">
     <img decoding="async" src="tobacco-logo.png" alt="لوگو">
     <h2>فروشگاه دوکام</h2>
   </div>
   <div style="display:flex;align-items:center;gap:10px">
-    <nav>
-      <a href="#">خانه</a>
+    <nav aria-label="منوی اصلی">
+      <a href="#top">خانه</a>
       <a href="#products-section">محصولات</a>
       <a href="#about-us">درباره ما</a>
+      <a href="/track">پیگیری سفارش</a>
     </nav>
     <button class="header-btn" id="account-btn" onclick="openUserModal('login')" title="حساب کاربری">
       <span class="avatar">👤</span><span class="label" id="account-label">ورود / ثبت‌نام</span>
@@ -101,7 +102,7 @@
 
   <div class="toolbar">
     <div class="search-box">
-      <input type="search" id="search-input" placeholder="جستجوی محصول..." aria-label="جستجوی محصول" autocomplete="off" enterkeyhint="search" oninput="applyFilters()">
+      <input type="search" id="search-input" placeholder="جستجوی محصول..." aria-label="جستجوی محصول" autocomplete="off" enterkeyhint="search" oninput="onSearchInput()">
     </div>
 
     <select id="sort-select" class="sort-select" aria-label="ترتیب نمایش محصولات" onchange="applySort()">
@@ -462,6 +463,12 @@
     <p>محصولی با این مشخصات پیدا نشد</p>
     <button type="button" onclick="resetFilters()">حذف فیلترها</button>
   </div>
+
+  <div class="load-more-wrap" id="load-more-wrap" hidden>
+    <button type="button" class="load-more-btn" id="load-more-btn" onclick="loadMoreProducts()">
+      نمایش محصولات بیشتر <span id="load-more-count"></span>
+    </button>
+  </div>
 </div>
 
 
@@ -480,14 +487,28 @@
   </ul>
 </div>
 
-<button id="cart-btn" onclick="togglePopup('cart')" title="سبد خرید" aria-label="سبد خرید">🛒<span id="cart-count" aria-hidden="true">0</span></button>
-<button id="contact-btn" onclick="togglePopup('contact')" title="تماس با ما" aria-label="تماس با ما">💬</button>
-<button id="wishlist-btn" onclick="openWishlistModal()" title="علاقه‌مندی‌ها" aria-label="علاقه‌مندی‌ها">❤️<span id="wishlist-count" aria-hidden="true" style="display:none">0</span></button>
+<button id="cart-btn" onclick="togglePopup('cart')" title="سبد خرید" aria-label="سبد خرید" aria-expanded="false" aria-controls="cart">🛒<span id="cart-count" aria-hidden="true">0</span></button>
+<button id="contact-btn" onclick="togglePopup('contact')" title="تماس با ما" aria-label="تماس با ما" aria-expanded="false" aria-controls="contact">💬</button>
+<button id="wishlist-btn" onclick="openWishlistModal()" title="علاقه‌مندی‌ها" aria-label="علاقه‌مندی‌ها" aria-haspopup="dialog">❤️<span id="wishlist-count" aria-hidden="true" style="display:none">0</span></button>
 
-<div class="popup" id="cart">
-  <h3>🛒 سبد خرید</h3>
-  <div id="cart-items"></div>
-  <div class="cart-total" id="cart-total">جمع: 0 تومان</div>
+<div class="popup" id="cart" role="dialog" aria-modal="false" aria-labelledby="cart-title">
+  <h3 id="cart-title">🛒 سبد خرید</h3>
+  <div id="cart-items" aria-live="polite"></div>
+
+  <div class="cart-coupon">
+    <input type="text" id="coupon-input" placeholder="کد تخفیف" autocomplete="off" aria-label="کد تخفیف" onkeydown="couponKeydown(event)">
+    <button type="button" id="coupon-btn" onclick="applyCoupon()">اعمال</button>
+  </div>
+  <p class="coupon-message" id="coupon-message" role="status"></p>
+
+  <div class="cart-summary" id="cart-summary">
+    <div class="cart-row"><span>جمع کالاها</span><b id="sum-subtotal">0 تومان</b></div>
+    <div class="cart-row cart-row-discount" id="sum-discount-row" hidden><span>تخفیف</span><b id="sum-discount">0 تومان</b></div>
+    <div class="cart-row"><span>هزینه ارسال</span><b id="sum-shipping">—</b></div>
+    <div class="cart-row cart-row-total"><span>مبلغ قابل پرداخت</span><b id="sum-total">0 تومان</b></div>
+  </div>
+  <p class="cart-shipping-note" id="cart-shipping-note" hidden></p>
+
   <div class="checkout-fields">
     <input type="text" id="co-name" placeholder="نام و نام خانوادگی" autocomplete="name">
     <input type="tel" id="co-phone" placeholder="شماره تماس" inputmode="tel" autocomplete="tel">
@@ -497,19 +518,49 @@
   <button class="wa-link-btn" onclick="sendOrderToWhatsapp()">یا ارسال در واتساپ</button>
 </div>
 
-<div class="popup" id="contact">
-  <h3>💬 تماس با ما</h3>
+<div class="popup" id="contact" role="dialog" aria-modal="false" aria-labelledby="contact-title">
+  <h3 id="contact-title">💬 تماس با ما</h3>
   <input id="c-name" placeholder="نام">
   <input id="c-phone" placeholder="شماره تماس">
   <textarea id="c-msg" placeholder="پیام شما"></textarea>
   <button class="whatsapp-btn" onclick="sendContact()">ارسال پیام</button>
 </div>
 
-<footer>
-  ⚠️ فروش برای افراد زیر ۱۸ سال مجاز نیست<br>
-  ©️ 2026 دخانیاتی دوکام
-  <br>
-  <button class="footer-admin-btn" onclick="openAdminLogin()">🔐 ورود به پنل مدیریت</button>
+<div id="terms" class="container legal-section">
+  <h2>قوانین و شرایط خرید</h2>
+  <ul>
+    <li>فروش محصولات این فروشگاه فقط برای افراد بالای ۱۸ سال مجاز است.</li>
+    <li>قیمت‌ها به تومان است و هزینهٔ ارسال در سبد خرید پیش از ثبت سفارش نمایش داده می‌شود.</li>
+    <li>سفارش پس از ثبت، توسط پشتیبانی بررسی و برای هماهنگی ارسال تماس گرفته می‌شود.</li>
+    <li>در صورت عدم رضایت از محصول، تا ۲۲ ساعت پس از دریافت امکان مرجوع کردن کالا وجود دارد.</li>
+    <li>کد تخفیف فقط یک بار برای هر سفارش قابل استفاده است و با سایر شرایط فروشگاه قابل جمع نیست.</li>
+    <li>شمارهٔ سفارش را نگه دار؛ با آن می‌توانی از صفحهٔ <a href="/track">پیگیری سفارش</a> وضعیت را ببینی.</li>
+  </ul>
+</div>
+
+<footer class="site-footer">
+  <div class="footer-cols">
+    <div class="footer-col">
+      <h4>فروشگاه دوکام</h4>
+      <p>پاد، تنباکو، کارتریج و سالت با قیمت مستقیم و بدون واسطه.</p>
+    </div>
+    <div class="footer-col">
+      <h4>دسترسی سریع</h4>
+      <a href="#products-section">محصولات</a>
+      <a href="#about-us">درباره ما</a>
+      <a href="/track">پیگیری سفارش</a>
+      <a href="#terms">قوانین خرید</a>
+    </div>
+    <div class="footer-col">
+      <h4>پشتیبانی</h4>
+      <a href="https://wa.me/989122722912" target="_blank" rel="noopener">واتساپ</a>
+      <a href="tel:+989122722912" dir="ltr">۰۹۱۲۲۷۲۲۹۱۲</a>
+      <span>پاسخگویی: ۱۰ صبح تا ۱۰ شب</span>
+    </div>
+  </div>
+  <div class="footer-bottom">
+    ⚠️ فروش برای افراد زیر ۱۸ سال مجاز نیست · ©️ 2026 دخانیاتی دوکام
+  </div>
 </footer>
 
 <!-- ============ PRODUCT MODAL ============ -->
@@ -559,42 +610,40 @@
       </div>
 
       <div class="modal-tab-content" id="modal-tab-0">
-        <p>این محصول از بهترین کیفیت برخوردار است و کاملاً اورجینال می‌باشد. تمامی محصولات ما مستقیماً از تولیدکننده تأمین می‌شوند و بدون هیچ واسطه‌ای به دست شما می‌رسند. ارسال سریع، بسته‌بندی مطمئن و ضمانت رضایت مشتری از اولویت‌های اصلی ماست.<br><br>در صورت عدم رضایت از محصول، تا ۲۲ ساعت پس از دریافت، امکان مرجوع کردن کالا وجود دارد.</p>
+        <div class="modal-desc" id="modal-desc"></div>
       </div>
 
       <div class="modal-tab-content hidden" id="modal-tab-1">
         <ul class="modal-specs">
           <li><strong>نام محصول</strong><span id="modal-spec-name">—</span></li>
-          <li><strong>دسته‌بندی</strong><span>دخانیات</span></li>
-          <li><strong>اصالت</strong><span>اورجینال ✓</span></li>
+          <li><strong>دسته‌بندی</strong><span id="modal-spec-category">—</span></li>
+          <li><strong>قیمت</strong><span id="modal-spec-price">—</span></li>
+          <li><strong>موجودی</strong><span id="modal-spec-stock">—</span></li>
+          <li><strong>اصالت</strong><span>تضمین فروشگاه دوکام</span></li>
           <li><strong>گارانتی</strong><span>ضمانت مرجوع ۲۲ ساعته</span></li>
-          <li><strong>ارسال</strong><span>سراسر کشور</span></li>
+          <li><strong>ارسال</strong><span id="modal-spec-shipping">سراسر کشور</span></li>
           <li><strong>بسته‌بندی</strong><span>مطمئن و محرمانه</span></li>
         </ul>
       </div>
 
       <div class="modal-tab-content hidden" id="modal-tab-2">
-        <div class="modal-review">
-          <div class="modal-review-header">
-            <span class="modal-review-name">علی رضایی</span>
-            <span class="modal-review-stars">★★★★★</span>
+        <div class="review-summary" id="review-summary"></div>
+        <div id="modal-reviews"></div>
+
+        <form class="review-compose hidden" id="review-compose" onsubmit="submitReview(event)">
+          <h4>نظر خودت را بنویس</h4>
+          <div class="review-stars" id="review-stars">
+            <button type="button" class="review-star" data-star="1" onclick="pickReviewStars(1)" aria-label="۱ ستاره">★</button>
+            <button type="button" class="review-star" data-star="2" onclick="pickReviewStars(2)" aria-label="۲ ستاره">★</button>
+            <button type="button" class="review-star" data-star="3" onclick="pickReviewStars(3)" aria-label="۳ ستاره">★</button>
+            <button type="button" class="review-star" data-star="4" onclick="pickReviewStars(4)" aria-label="۴ ستاره">★</button>
+            <button type="button" class="review-star" data-star="5" onclick="pickReviewStars(5)" aria-label="۵ ستاره">★</button>
           </div>
-          <p class="modal-review-text">کیفیت محصول فوق‌العاده بود، سریع ارسال شد و بسته‌بندی خیلی خوبی داشت. حتماً بازم خرید می‌کنم.</p>
-        </div>
-        <div class="modal-review">
-          <div class="modal-review-header">
-            <span class="modal-review-name">محمد کریمی</span>
-            <span class="modal-review-stars">★★★★☆</span>
-          </div>
-          <p class="modal-review-text">محصول اصل بود و طعمش عالی. فقط کمی دیرتر از انتظارم به دستم رسید.</p>
-        </div>
-        <div class="modal-review">
-          <div class="modal-review-header">
-            <span class="modal-review-name">سارا احمدی</span>
-            <span class="modal-review-stars">★★★★★</span>
-          </div>
-          <p class="modal-review-text">از پشتیبانی خوبشون ممنونم، راهنمایی کامل کردن. محصول دقیقاً همون چیزی بود که می‌خواستم.</p>
-        </div>
+          <textarea id="review-text" maxlength="500" rows="3" placeholder="تجربه‌ات از این محصول چطور بود؟" required></textarea>
+          <button type="submit" class="review-submit" id="review-submit">ثبت نظر</button>
+        </form>
+
+        <p class="review-hint hidden" id="review-hint"></p>
       </div>
     </div>
   </div>
@@ -681,6 +730,8 @@
       <p class="auth-switch" id="auth-switch">
         حساب نداری؟ <button type="button" onclick="switchAuthTab('register')">ثبت‌نام کن</button>
       </p>
+
+      <button type="button" class="admin-resume" id="admin-resume-btn" style="display:none" onclick="openAdminPanel()">🔧 ورود به پنل مدیریت</button>
     </div>
 
     <div id="user-account-view" style="display:none">
@@ -704,24 +755,6 @@
 </div>
 
 
-<div class="admin-overlay" id="admin-login-modal">
-  <div class="admin-login-box">
-    <button class="modal-close" onclick="closeAdminLogin()">✕</button>
-    <div style="text-align:center;margin-bottom:20px">
-      <div style="font-size:50px;margin-bottom:10px">🔐</div>
-      <h2 style="color:var(--gold);font-size:22px;margin-bottom:8px">ورود به پنل ادمین</h2>
-      <p style="color:var(--text-dim);font-size:13px">رمز عبور رو وارد کن</p>
-    </div>
-    <input type="password" id="admin-password" placeholder="رمز عبور"
-           style="width:100%;padding:14px;background:rgba(255,255,255,.05);border:1px solid var(--border);border-radius:12px;color:var(--text);font-family:inherit;font-size:14px;outline:none;margin-bottom:12px"
-           onkeydown="if(event.key==='Enter') checkAdminPassword()">
-    
-    <button id="admin-login-btn" onclick="checkAdminPassword()" style="width:100%;padding:14px;background:linear-gradient(135deg,var(--primary),var(--accent));color:#fff;border:none;border-radius:12px;font-family:inherit;font-weight:800;font-size:14px;cursor:pointer">ورود</button>
-    <p id="lockout-timer" style="text-align:center;color:#ef4444;font-weight:800;font-size:14px;margin-top:12px;display:none"></p>
-  </div>
-</div>
-
-
 <div class="admin-overlay" id="admin-panel">
   <div class="admin-app">
     <aside class="admin-side">
@@ -733,12 +766,13 @@
         </div>
       </div>
 
-      <nav class="admin-nav">
+      <nav class="admin-nav" aria-label="بخش‌های پنل مدیریت">
         <button type="button" class="admin-nav-btn active" data-admin-tab="dashboard" onclick="switchAdminTab('dashboard', this)"><span class="admin-nav-icon">📊</span><span class="admin-nav-text">داشبورد</span></button>
         <button type="button" class="admin-nav-btn" data-admin-tab="orders" onclick="switchAdminTab('orders', this)"><span class="admin-nav-icon">🧾</span><span class="admin-nav-text">سفارش‌ها</span><span class="admin-nav-badge" id="nav-orders-badge">0</span></button>
         <button type="button" class="admin-nav-btn" data-admin-tab="products" onclick="switchAdminTab('products', this)"><span class="admin-nav-icon">📦</span><span class="admin-nav-text">محصولات</span></button>
         <button type="button" class="admin-nav-btn" data-admin-tab="add" onclick="switchAdminTab('add', this)"><span class="admin-nav-icon">➕</span><span class="admin-nav-text">افزودن محصول</span></button>
         <button type="button" class="admin-nav-btn" data-admin-tab="users" onclick="switchAdminTab('users', this)"><span class="admin-nav-icon">👥</span><span class="admin-nav-text">کاربران</span><span class="admin-nav-badge" id="nav-users-badge">0</span></button>
+        <button type="button" class="admin-nav-btn" data-admin-tab="settings" onclick="switchAdminTab('settings', this)"><span class="admin-nav-icon">🚚</span><span class="admin-nav-text">ارسال و تخفیف</span></button>
         <button type="button" class="admin-nav-btn" data-admin-tab="tools" onclick="switchAdminTab('tools', this)"><span class="admin-nav-icon">⚙️</span><span class="admin-nav-text">ابزارها</span></button>
       </nav>
 
@@ -874,6 +908,11 @@
                     <option value="out">ناموجود</option>
                   </select>
                 </div>
+                <div class="admin-form-group">
+                  <label>موجودی انبار</label>
+                  <input type="number" id="new-stock" min="0" step="1" placeholder="مثلاً: 10 — خالی یعنی نامحدود">
+                  <span class="admin-field-hint">خالی بگذار یعنی محدودیت موجودی ندارد. صفر یعنی ناموجود.</span>
+                </div>
               </div>
 
               <div class="admin-form-group">
@@ -917,6 +956,12 @@
                 <input type="text" id="new-note" placeholder="مثلاً: کارتریج اصلی با کیفیت عالی">
               </div>
 
+              <div class="admin-form-group">
+                <label>توضیحات کامل محصول (اختیاری)</label>
+                <textarea id="new-desc" rows="4" maxlength="1200" placeholder="مشخصات واقعی این محصول را اینجا بنویس: تعداد پاف، ظرفیت باتری، حجم، طعم و…"></textarea>
+                <span class="admin-field-hint">همین متن در تب «توضیحات» صفحهٔ محصول نمایش داده می‌شود. خالی بگذاری، متن پیش‌فرض دسته‌بندی نوشته می‌شود.</span>
+              </div>
+
               <div class="admin-form-actions">
                 <button type="submit" class="admin-btn-save">💾 ذخیره محصول</button>
                 <button type="reset" class="admin-btn-reset" onclick="clearAllPreviews()">🔄 پاک کردن فرم</button>
@@ -938,19 +983,141 @@
           </div>
         </section>
 
+        <section class="admin-view hidden" id="admin-view-settings">
+          <div class="admin-cols">
+            <div class="admin-card">
+              <div class="admin-card-head">
+                <h3>🚚 هزینهٔ ارسال</h3>
+                <span class="admin-card-hint">در سبد خرید مشتری نمایش داده می‌شود</span>
+              </div>
+              <form id="shipping-form" onsubmit="saveShippingSettings(event)">
+                <div class="admin-form-grid">
+                  <div class="admin-form-group">
+                    <label>هزینهٔ ارسال (تومان)</label>
+                    <input type="number" id="set-shipping" min="0" step="1000" placeholder="۰ یعنی رایگان">
+                  </div>
+                  <div class="admin-form-group">
+                    <label>ارسال رایگان از (تومان)</label>
+                    <input type="number" id="set-free-from" min="0" step="1000" placeholder="۰ یعنی غیرفعال">
+                    <span class="admin-field-hint">اگر مبلغ کالاها از این عدد بیشتر شود، ارسال رایگان می‌شود.</span>
+                  </div>
+                </div>
+                <div class="admin-form-group">
+                  <label>توضیح ارسال (اختیاری)</label>
+                  <input type="text" id="set-shipping-note" maxlength="200" placeholder="مثلاً: ارسال ۲ تا ۴ روز کاری با پست پیشتاز">
+                </div>
+                <div class="admin-form-group">
+                  <label>توضیح بسته‌بندی (اختیاری)</label>
+                  <input type="text" id="set-packing-note" maxlength="200" placeholder="مثلاً: بسته‌بندی محرمانه">
+                </div>
+                <div class="admin-form-actions">
+                  <button type="submit" class="admin-btn-save" id="shipping-submit">💾 ذخیرهٔ تنظیمات ارسال</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-card">
+              <div class="admin-card-head">
+                <h3>🎟️ کد تخفیف</h3>
+                <span class="admin-card-hint" id="coupons-count-hint">۰ کد</span>
+              </div>
+              <form id="coupon-form" onsubmit="addCoupon(event)">
+                <div class="admin-form-grid">
+                  <div class="admin-form-group">
+                    <label>کد</label>
+                    <input type="text" id="coupon-code" maxlength="30" placeholder="مثلاً WELCOME10" style="text-transform:uppercase" required>
+                  </div>
+                  <div class="admin-form-group">
+                    <label>نوع تخفیف</label>
+                    <select id="coupon-type">
+                      <option value="percent">درصدی</option>
+                      <option value="amount">مبلغ ثابت</option>
+                    </select>
+                  </div>
+                  <div class="admin-form-group">
+                    <label>مقدار</label>
+                    <input type="number" id="coupon-value" min="1" required placeholder="۱۰ یا ۵۰۰۰۰">
+                  </div>
+                  <div class="admin-form-group">
+                    <label>حداقل خرید (تومان)</label>
+                    <input type="number" id="coupon-min" min="0" step="1000" placeholder="۰ یعنی بدون شرط">
+                  </div>
+                  <div class="admin-form-group">
+                    <label>حداکثر تعداد استفاده</label>
+                    <input type="number" id="coupon-max" min="0" placeholder="۰ یعنی نامحدود">
+                  </div>
+                </div>
+                <div class="admin-form-actions">
+                  <button type="submit" class="admin-btn-save">➕ افزودن کد</button>
+                </div>
+              </form>
+              <div class="coupon-list" id="coupon-list"></div>
+            </div>
+          </div>
+        </section>
+
         <section class="admin-view hidden" id="admin-view-tools">
           <div class="admin-cols">
             <div class="admin-card">
               <div class="admin-card-head"><h3>💾 پشتیبان‌گیری</h3></div>
-              <p class="admin-note">همهٔ محصولات را در یک فایل JSON ذخیره کن و یک نسخهٔ امن نگه دار.</p>
+              <p class="admin-note">همهٔ داده‌های فروشگاه — محصولات، سفارش‌ها، کاربران، تنظیمات و کدهای تخفیف — در یک فایل JSON ذخیره می‌شود.</p>
               <button type="button" class="admin-btn-export" onclick="exportProducts()">📥 دریافت فایل پشتیبان</button>
             </div>
             <div class="admin-card">
               <div class="admin-card-head"><h3>📤 بازیابی</h3></div>
-              <p class="admin-note">فایل پشتیبان را برگردان تا محصولات قبلی جایگزین شوند.</p>
+              <p class="admin-note">از فایل پشتیبان، فقط محصولات را برمی‌گرداند. سفارش‌ها و کاربران داخل <code>data/dookam.db</code> هستند.</p>
               <button type="button" class="admin-btn-import" onclick="document.getElementById('import-file').click()">📤 انتخاب فایل پشتیبان</button>
             </div>
           </div>
+
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>🔐 تغییر رمز ادمین</h3>
+              <span class="admin-card-hint">بعد از تغییر، بقیهٔ نشست‌ها بسته می‌شوند</span>
+            </div>
+            <form id="password-form" onsubmit="changeAdminPassword(event)">
+              <div class="admin-form-grid">
+                <div class="admin-form-group">
+                  <label>رمز فعلی</label>
+                  <input type="password" id="pw-current" autocomplete="current-password" required>
+                </div>
+                <div class="admin-form-group">
+                  <label>رمز جدید</label>
+                  <input type="password" id="pw-new" autocomplete="new-password" minlength="6" required>
+                  <span class="admin-field-hint">حداقل ۶ کاراکتر، شامل حرف یا عدد.</span>
+                </div>
+                <div class="admin-form-group">
+                  <label>تکرار رمز جدید</label>
+                  <input type="password" id="pw-repeat" autocomplete="new-password" minlength="6" required>
+                </div>
+              </div>
+              <div class="admin-form-actions">
+                <button type="submit" class="admin-btn-save" id="pw-submit">🔐 ذخیرهٔ رمز جدید</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>📨 پیامک سفارش‌ها</h3>
+              <span class="admin-card-hint" id="sms-status-badge">در حال بررسی...</span>
+            </div>
+            <p class="admin-note">با ثبت سفارش و با هر تغییر وضعیت، پیامک برای مشتری فرستاده می‌شود. تا وقتی کلید سرویس پیامک تنظیم نشده، پیام‌ها فقط در فایل <code>data/sms-outbox.log</code> ذخیره می‌شوند.</p>
+            <div class="admin-info-list" id="admin-sms-info"></div>
+            <div class="admin-form-actions">
+              <button type="button" class="admin-btn-save" id="sms-test-btn" onclick="sendSmsTest()">📤 ارسال پیامک آزمایشی</button>
+            </div>
+          </div>
+
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>💬 نظرات مشتری‌ها</h3>
+              <span class="admin-card-hint" id="admin-reviews-count"></span>
+            </div>
+            <p class="admin-note">فقط کسی که همان محصول را خریده باشد می‌تواند نظر بدهد. نظر نامناسب را از همین‌جا حذف کن.</p>
+            <div class="admin-reviews-list" id="admin-reviews-list"></div>
+          </div>
+
           <div class="admin-card">
             <div class="admin-card-head"><h3>🧩 اطلاعات سیستم</h3></div>
             <div class="admin-info-list" id="admin-info-list"></div>
@@ -961,6 +1128,21 @@
     </main>
   </div>
 </div>
+
+<nav class="bottom-nav" aria-label="ناوبری موبایل">
+  <a class="bottom-nav-item active" href="#top" data-nav="home">
+    <span class="icon">🏠</span><span>خانه</span>
+  </a>
+  <a class="bottom-nav-item" href="#products-section" data-nav="products">
+    <span class="icon">🛍️</span><span>محصولات</span>
+  </a>
+  <button type="button" class="bottom-nav-item" onclick="togglePopup('cart')" data-nav="cart">
+    <span class="icon">🛒<span class="nav-badge" id="nav-cart-count">0</span></span><span>سبد</span>
+  </button>
+  <button type="button" class="bottom-nav-item" onclick="openUserModal('login')" data-nav="account">
+    <span class="icon">👤</span><span>حساب</span>
+  </button>
+</nav>
 
 <script src="assets/js/app.js"></script>
 

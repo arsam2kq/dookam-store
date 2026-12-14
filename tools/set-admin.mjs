@@ -5,12 +5,14 @@
 //   node tools/set-admin.mjs 0912xxxxxxx new-pass   -> change both
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const phoneFile = path.join(DATA_DIR, 'admin-phone.txt');
-const passFile = path.join(DATA_DIR, 'admin-password.txt');
+const passFile = path.join(DATA_DIR, 'admin-password.json');
+const legacyPassFile = path.join(DATA_DIR, 'admin-password.txt');
 const DEFAULT_PHONE = '09122722912';
 
 const FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -44,7 +46,8 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 if (!phoneArg) {
   console.log(`Admin phone:    ${readFile(phoneFile) || DEFAULT_PHONE}`);
-  console.log(`Admin password: ${readFile(passFile) || '(not created yet - the server makes one on first run)'}`);
+  const hashed = (() => { try { return !!JSON.parse(readFile(passFile)).hash; } catch { return false; } })();
+  console.log(`Admin password: ${hashed ? '(stored as a hash in admin-password.json)' : '(not created yet - the server makes one on first run)'}`);
   console.log('');
   console.log('Change phone:  node tools/set-admin.mjs 0912xxxxxxx');
   console.log('Change both:   node tools/set-admin.mjs 0912xxxxxxx "new-password"');
@@ -64,8 +67,13 @@ if (passArg) {
     console.error('Password is too short; use at least 4 characters.');
     process.exit(1);
   }
-  fs.writeFileSync(passFile, `${passArg}\n`);
-  console.log(`Admin password updated: ${passArg}`);
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(passArg, salt, 64).toString('hex');
+  const tmp = `${passFile}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ salt, hash, updatedAt: new Date().toISOString() }, null, 2) + '\n');
+  fs.renameSync(tmp, passFile);
+  try { fs.rmSync(legacyPassFile, { force: true }); } catch {}
+  console.log('Admin password updated (stored as a hash).');
 }
 
 console.log(`Saved in ${DATA_DIR}`);

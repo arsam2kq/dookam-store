@@ -39,6 +39,15 @@ const localRefs = [...html.matchAll(/(?:src|href)="([^"#]+)"/g)]
   .map(m => m[1])
   .filter(ref => !/^(https?:|data:|mailto:|tel:|javascript:)/.test(ref));
 for (const ref of new Set(localRefs)) {
+  // Absolute paths like /track are served by server.js, not files on disk.
+  if (ref.startsWith('/')) {
+    const route = ref.split('?')[0];
+    check(
+      read('server.js').includes(`'${route}'`),
+      `index.html links to ${route}, which server.js does not route`
+    );
+    continue;
+  }
   const target = path.join(ROOT, ref.split('?')[0]);
   check(fs.existsSync(target), `index.html references a missing file: ${ref}`);
 }

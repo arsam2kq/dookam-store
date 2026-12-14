@@ -76,7 +76,9 @@ function productPayloadFromDom(){
       badge: badgeEl ? badgeEl.innerText.trim() : '',
       badgeClass: badgeEl ? badgeEl.className : '',
       note: p.querySelector('.note')?.innerText.trim() || '',
+      description: p.dataset.description || '',
       disabled: !!p.querySelector('.add-cart')?.disabled,
+      stock: p.dataset.stock === undefined ? -1 : Number(p.dataset.stock),
       order: i
     });
   });
@@ -116,6 +118,9 @@ async function syncProductsToServer(){
 
 async function loadProductsFromServer(){
   if(!API_ONLINE) return false;
+  // A fast local server answers in a few milliseconds, so the skeleton only
+  // appears when the request is actually slow.
+  let skeletonTimer = setTimeout(() => showProductSkeleton(8), 250);
   try {
     const list = await api('/api/products');
     if(!Array.isArray(list) || !list.length) return false;
@@ -128,12 +133,36 @@ async function loadProductsFromServer(){
     attachProductClickHandlers();
     attachCartButtons();
     updateWishlistCount();
+    resetPaging();
     applyFilters();
-    applySort();
     return true;
   } catch(e){
     return false;
+  } finally {
+    clearTimeout(skeletonTimer);
   }
+}
+
+function showProductSkeleton(count){
+  const container = document.getElementById('products-container');
+  if(!container || container.querySelector('.product')) return;
+  container.innerHTML = Array.from({ length: count }, () => `
+    <div class="product skeleton-card" aria-hidden="true">
+      <div class="skeleton-img"></div>
+      <div class="skeleton-line"></div>
+      <div class="skeleton-line short"></div>
+    </div>`).join('');
+}
+
+function skeletonRows(count, className){
+  return Array.from({ length: count }, () => `
+    <div class="skeleton-row ${className || ''}" aria-hidden="true">
+      <div class="skeleton-avatar"></div>
+      <div class="skeleton-stack">
+        <div class="skeleton-line"></div>
+        <div class="skeleton-line short"></div>
+      </div>
+    </div>`).join('');
 }
 
 const DEFAULT_FLAVORS = [
@@ -164,12 +193,21 @@ if(!localStorage.getItem('age')){
 
 function togglePopup(id){
   const p=document.getElementById(id);
+  const trigger = document.getElementById(id === 'cart' ? 'cart-btn' : 'contact-btn');
+  const setExpanded = (open) => {
+    if(trigger) trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
   if(p.style.display==='block'){
+    setExpanded(false);
     p.style.transform='scale(0)';
     setTimeout(()=>p.style.display='none',300);
   } else {
+    setExpanded(true);
     p.style.display='block';
     setTimeout(()=>p.style.transform='scale(1)',10);
+    // Move focus into the panel so keyboard users land where the content is.
+    const focusTarget = p.querySelector('input, textarea, button');
+    if(focusTarget) setTimeout(() => focusTarget.focus({ preventScroll: true }), 60);
   }
 }
 
@@ -197,6 +235,7 @@ function showCategory(cat, btn){
   activeCategory = cat;
   document.querySelectorAll('.category-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
+  resetPaging();
   applyFilters();
 }
 
@@ -205,9 +244,14 @@ let priceMin = 0;
 let priceMax = Infinity;
 let wishlistFilterActive = false;
 
+// The catalogue is rendered in pages so a shop with hundreds of products still
+// opens fast. Filters and sorting reset the page back to the first one.
+const PRODUCTS_PER_PAGE = 24;
+let visibleCount = PRODUCTS_PER_PAGE;
+
 function applyFilters(){
   const search = document.getElementById('search-input').value.trim().toLowerCase();
-  let visible = 0;
+  const matches = [];
 
   document.querySelectorAll('.product').forEach(p => {
     const name = (p.dataset.name || '').toLowerCase();
@@ -229,15 +273,46 @@ function applyFilters(){
     }
 
     const show = matchSearch && matchPrice && matchCat && matchWishlist;
-    if(show) visible++;
-    p.style.display = show ? '' : 'none';
+    if(show) matches.push(p);
+    else p.style.display = 'none';
   });
 
+  matches.forEach((p, index) => {
+    p.style.display = index < visibleCount ? '' : 'none';
+  });
+
+  const visible = matches.length;
   const empty = document.getElementById('no-results');
   if(empty) empty.classList.toggle('show', visible === 0);
 
   const count = document.getElementById('product-count');
   if(count) count.textContent = visible.toLocaleString('fa-IR') + ' محصول';
+
+  updateLoadMore(visible, Math.min(visibleCount, visible));
+}
+
+function updateLoadMore(total, shown){
+  const wrap = document.getElementById('load-more-wrap');
+  const label = document.getElementById('load-more-count');
+  if(!wrap) return;
+  const remaining = total - shown;
+  wrap.hidden = remaining <= 0;
+  if(label) label.textContent = remaining > 0 ? `(${remaining.toLocaleString('fa-IR')} محصول دیگر)` : '';
+}
+
+function loadMoreProducts(){
+  visibleCount += PRODUCTS_PER_PAGE;
+  applySort();
+}
+
+// Any change to the filters starts again from the first page.
+function resetPaging(){
+  visibleCount = PRODUCTS_PER_PAGE;
+}
+
+function onSearchInput(){
+  resetPaging();
+  applyFilters();
 }
 
 function applySort(){
@@ -247,20 +322,34 @@ function applySort(){
 
   const cards = [...container.querySelectorAll('.product')];
   const value = select.value;
-  if(value === 'default'){
-    cards.forEach(card => { card.style.order = ''; });
-    return;
+  cards.forEach(card => { card.style.order = ''; });
+
+  // Remember the catalogue order the first time so «پیش‌فرض» can restore it
+  // after the list has been sorted.
+  cards.forEach((card, index) => {
+    if(card.dataset.originalOrder === undefined) card.dataset.originalOrder = String(index);
+  });
+
+  if(value !== 'default'){
+    const collator = new Intl.Collator('fa');
+    cards.sort((a, b) => {
+      if(value === 'price-asc' || value === 'price-desc'){
+        const diff = (+a.dataset.price || 0) - (+b.dataset.price || 0);
+        return value === 'price-asc' ? diff : -diff;
+      }
+      return collator.compare(a.dataset.name || '', b.dataset.name || '');
+    });
+  } else {
+    cards.sort((a, b) => (+a.dataset.originalOrder || 0) - (+b.dataset.originalOrder || 0));
   }
 
-  const collator = new Intl.Collator('fa');
-  cards.sort((a, b) => {
-    if(value === 'price-asc' || value === 'price-desc'){
-      const diff = (+a.dataset.price || 0) - (+b.dataset.price || 0);
-      return value === 'price-asc' ? diff : -diff;
-    }
-    return collator.compare(a.dataset.name || '', b.dataset.name || '');
-  });
-  cards.forEach((card, index) => { card.style.order = String(index); });
+  // Move the nodes themselves so pagination always shows the first page of the
+  // sorted list, not the first page of the original order.
+  const fragment = document.createDocumentFragment();
+  cards.forEach(card => fragment.appendChild(card));
+  container.appendChild(fragment);
+
+  applyFilters();
 }
 
 function resetFilters(){
@@ -272,10 +361,12 @@ function resetFilters(){
   wishlistFilterActive = false;
   document.getElementById('wishlist-filter-btn').classList.remove('active');
   activeCategory = 'all';
+  resetPaging();
   document.querySelectorAll('.category-btn').forEach(btn => {
     btn.classList.toggle('active', (btn.getAttribute('onclick') || '').includes("'all'"));
   });
-  applyFilters();
+  // Re-apply the current sort so «پیش‌فرض» really restores the catalogue order.
+  applySort();
 }
 
 function togglePriceFilter(e){
@@ -291,6 +382,7 @@ function applyPriceFilter(){
   const max = document.getElementById('max-price').value;
   priceMin = min ? +min : 0;
   priceMax = max ? +max : Infinity;
+  resetPaging();
   applyFilters();
   document.getElementById('price-filter-popup').classList.remove('show');
   document.getElementById('price-filter-btn').classList.remove('active');
@@ -302,6 +394,7 @@ function resetPriceFilter(){
   document.getElementById('max-price').value = '';
   priceMin = 0;
   priceMax = Infinity;
+  resetPaging();
   applyFilters();
   document.getElementById('price-filter-popup').classList.remove('show');
   document.getElementById('price-filter-btn').classList.remove('active');
@@ -531,12 +624,22 @@ function openProductModal(card){
     try { flavors = JSON.parse(card.dataset.flavors); } catch(e){}
   }
 
-  currentProduct = { name, price: +price, images: [img1, img2, img3], flavors };
+  currentProduct = {
+    id: card.dataset.id || '',
+    name,
+    price: +price,
+    images: [img1, img2, img3],
+    flavors,
+    stock: card.dataset.stock === undefined ? -1 : Number(card.dataset.stock),
+    category: card.dataset.category || 'pod',
+    description: card.dataset.description || '',
+  };
   selectedFlavor = null;
 
   document.getElementById('modal-name').innerText = name;
   document.getElementById('modal-price').innerText = Number(price).toLocaleString() + ' تومان';
   document.getElementById('modal-spec-name').innerText = name;
+  renderProductDetails(currentProduct);
 
   const mainImg = document.getElementById('modal-main-img');
   mainImg.src = img1;
@@ -556,6 +659,39 @@ function openProductModal(card){
   document.body.style.overflow = 'hidden';
 }
 
+const CATEGORY_LABELS = { pod: 'پاد / ویپ', tobacco: 'تنباکو' };
+
+// Shown when a product has no description yet (for example the static cards in
+// index.html before the server answers). Mirrors the server's own default.
+function defaultProductText(product){
+  const name = product.name || 'این محصول';
+  if(product.category === 'tobacco'){
+    return `${name} از تنباکوهای موجود در فروشگاه دوکام است. این تنباکو برای مصرف قلیان عرضه می‌شود و در بسته‌بندی محرمانه ارسال می‌شود.\n\nاصالت کالا تضمین می‌شود، ارسال به سراسر کشور انجام می‌شود و تا ۲۲ ساعت بعد از دریافت امکان مرجوع کردن کالا داری.`;
+  }
+  return `${name} یکی از دستگاه‌های پاد موجود در فروشگاه دوکام است. دستگاه پاد با کارتریج و طعم‌های مختلف کار می‌کند؛ طعم دلخواهت را هنگام افزودن به سبد انتخاب کن.\n\nاصالت کالا تضمین می‌شود، ارسال به سراسر کشور انجام می‌شود و تا ۲۲ ساعت بعد از دریافت امکان مرجوع کردن کالا داری.`;
+}
+
+function renderProductDetails(product){
+  const descEl = document.getElementById('modal-desc');
+  if(descEl){
+    const body = String(product.description || '').trim();
+    descEl.textContent = body || defaultProductText(product);
+  }
+
+  const set = (id, value) => {
+    const el = document.getElementById(id);
+    if(el) el.textContent = value;
+  };
+  set('modal-spec-category', CATEGORY_LABELS[product.category] || 'سایر');
+  set('modal-spec-price', Number(product.price || 0).toLocaleString() + ' تومان');
+
+  const stock = product.stock === undefined || product.stock === null ? -1 : Number(product.stock);
+  set('modal-spec-stock', stock === 0 ? 'ناموجود' : (stock > 0 ? faNumber(stock) + ' عدد' : 'موجود'));
+
+  const shippingNote = (typeof storeSettings === 'object' && storeSettings && storeSettings.shippingNote) || '';
+  set('modal-spec-shipping', shippingNote || 'سراسر کشور');
+}
+
 function renderFlavors(){
   const grid = document.getElementById('flavors-grid');
   grid.innerHTML = '';
@@ -567,8 +703,8 @@ function renderFlavors(){
     card.className = 'flavor-card';
     card.dataset.flavorName = flavor.name;
     card.innerHTML = `
-      <span class="flavor-emoji">${flavor.emoji}</span>
-      <span class="flavor-name">${flavor.name}</span>
+      <span class="flavor-emoji">${escapeHtml(flavor.emoji)}</span>
+      <span class="flavor-name">${escapeHtml(flavor.name)}</span>
     `;
     card.onclick = () => selectFlavor(card);
     grid.appendChild(card);
@@ -606,8 +742,7 @@ document.addEventListener('keydown', e => {
     closeWishlistModal();
     closeUserModal();
     closeShare({target:{id:'share-options'}});
-    closeAdminLogin();
-    document.getElementById('admin-panel').classList.remove('show');
+    closeAdminPanel();
   }
 });
 
@@ -633,6 +768,131 @@ function switchModalTab(index, btn){
     if (i === index) tab.classList.remove('hidden');
     else tab.classList.add('hidden');
   }
+
+  if(index === 2 && currentProduct) loadReviews(currentProduct.id);
+}
+
+/* ---------------------------------------------------------------- reviews */
+
+let reviewStars = 5;
+
+function starsText(stars){
+  const full = Math.max(0, Math.min(5, Math.round(Number(stars) || 0)));
+  return '★'.repeat(full) + '☆'.repeat(5 - full);
+}
+
+function pickReviewStars(value){
+  reviewStars = Math.max(1, Math.min(5, Number(value) || 5));
+  document.querySelectorAll('#review-stars .review-star').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.star) <= reviewStars);
+  });
+}
+
+async function loadReviews(productId){
+  const box = document.getElementById('modal-reviews');
+  const summary = document.getElementById('review-summary');
+  const compose = document.getElementById('review-compose');
+  const hint = document.getElementById('review-hint');
+  if(!box) return;
+
+  if(compose) compose.classList.add('hidden');
+  if(hint){ hint.classList.add('hidden'); hint.innerHTML = ''; }
+  if(summary) summary.innerHTML = '';
+
+  if(!API_ONLINE || !productId){
+    box.innerHTML = '<p class="review-hint">نظرات وقتی سایت به سرور وصل باشد نمایش داده می‌شود.</p>';
+    return;
+  }
+
+  box.innerHTML = '<p class="review-hint">در حال خواندن نظرات...</p>';
+  let data;
+  try {
+    data = await api('/api/reviews?productId=' + encodeURIComponent(productId));
+  } catch(error){
+    box.innerHTML = '<p class="review-hint">نظرات خوانده نشد.</p>';
+    return;
+  }
+
+  const reviews = Array.isArray(data && data.reviews) ? data.reviews : [];
+  if(summary && reviews.length){
+    summary.innerHTML = `<span class="review-average">${faNumber(String(data.average))}</span>
+      <span class="review-average-stars">${starsText(data.average)}</span>
+      <span class="review-count">از ${faNumber(reviews.length)} نظر</span>`;
+  }
+
+  box.innerHTML = reviews.length
+    ? reviews.map(r => `
+        <div class="modal-review">
+          <div class="modal-review-header">
+            <span class="modal-review-name">${escapeHtml(r.name || 'مشتری دوکام')}</span>
+            <span class="modal-review-stars">${starsText(r.stars)}</span>
+          </div>
+          <p class="modal-review-text">${escapeHtml(r.text || '')}</p>
+        </div>`).join('')
+    : '<p class="review-hint">این محصول هنوز نظری ندارد. اگر خریده باشی، می‌توانی اولین نفر باشی.</p>';
+
+  // The form only makes sense for a signed-in customer; the server checks the
+  // purchase itself, so a wrong guess here cannot create a fake review.
+  if(currentUser && compose){
+    compose.classList.remove('hidden');
+    pickReviewStars(reviewStars);
+  } else if(hint){
+    hint.classList.remove('hidden');
+    hint.innerHTML = 'برای ثبت نظر اول <button type="button" class="review-login" onclick="openUserModal(\'login\')">وارد حساب</button> شو.';
+  }
+}
+
+async function submitReview(event){
+  event.preventDefault();
+  if(!currentProduct) return;
+  if(!currentUser){ showToast('❌ اول وارد حساب کاربری شو'); return; }
+
+  const textEl = document.getElementById('review-text');
+  const btn = document.getElementById('review-submit');
+  const body = (textEl && textEl.value || '').trim();
+  if(body.length < 3){ showToast('❌ متن نظر خیلی کوتاه است'); return; }
+
+  if(btn){ btn.disabled = true; btn.textContent = 'در حال ثبت...'; }
+  try {
+    await api('/api/reviews', {
+      method: 'POST',
+      body: { productId: currentProduct.id, stars: reviewStars, text: body },
+    });
+    if(textEl) textEl.value = '';
+    showToast('✓ نظرت ثبت شد، ممنون');
+    loadReviews(currentProduct.id);
+  } catch(error){
+    showToast('❌ ' + (error.message || 'ثبت نظر انجام نشد'));
+  } finally {
+    if(btn){ btn.disabled = false; btn.textContent = 'ثبت نظر'; }
+  }
+}
+
+// -1 means the product has no stock limit; 0 means it is sold out.
+function stockLimitOf(element){
+  if(!element || element.dataset.stock === undefined) return -1;
+  const value = Number(element.dataset.stock);
+  return Number.isFinite(value) && value >= 0 ? value : -1;
+}
+
+function cartQuantityFor(productId, name){
+  return cart
+    .filter(item => (productId ? item.id === productId : item.name === name))
+    .reduce((sum, item) => sum + (Number(item.q) || 0), 0);
+}
+
+// Adds one unit and refuses to go past the stock the server reported.
+function pushToCart(item, stock){
+  const existing = cart.find(entry => entry.name === item.name);
+  const already = cartQuantityFor(item.id, item.name);
+  if(stock >= 0 && already >= stock){
+    showToast(stock === 0 ? 'این محصول ناموجود است' : `فقط ${stock.toLocaleString('fa-IR')} عدد موجود است`);
+    return false;
+  }
+  if(existing) existing.q += 1;
+  else cart.push({ ...item, q: 1 });
+  saveCart();
+  return true;
 }
 
 function addToCartFromModal(){
@@ -641,17 +901,15 @@ function addToCartFromModal(){
   const flavorSuffix = selectedFlavor ? ` (${selectedFlavor.emoji} ${selectedFlavor.name})` : '';
   const fullName = currentProduct.name + flavorSuffix;
 
-  const f = cart.find(i => i.name === fullName);
-  f ? f.q++ : cart.push({
+  const added = pushToCart({
     id: currentProduct.id || '',
     baseName: currentProduct.name,
     name: fullName,
     price: currentProduct.price,
-    q: 1,
     flavor: selectedFlavor ? selectedFlavor.name : null
-  });
+  }, currentProduct.stock);
+  if(!added) return;
 
-  saveCart();
   closeModal();
   togglePopup('cart');
 
@@ -671,9 +929,8 @@ function attachCartButtons(){
       if(b.disabled)return;
       const p=b.closest('.product');
       const name=p.dataset.name, price=+p.dataset.price, id=p.dataset.id||'';
-      const f=cart.find(i=>i.name===name && !i.flavor);
-      f?f.q++:cart.push({id, baseName:name, name, price, q:1});
-      saveCart();
+      const added = pushToCart({id, baseName:name, name, price}, stockLimitOf(p));
+      if(!added) return;
       togglePopup('cart');
     };
   });
@@ -686,38 +943,207 @@ function saveCart(){
 function updateCartCount(){
   const total = cart.reduce((s,i)=>s+i.q,0);
   const badge = document.getElementById('cart-count');
-  if(badge) badge.textContent = total;
+  if(badge){
+    const previous = Number(badge.textContent) || 0;
+    badge.textContent = total;
+    // A short bounce makes adding to the cart feel immediate.
+    if(total > previous){
+      badge.classList.remove('bump');
+      void badge.offsetWidth;
+      badge.classList.add('bump');
+    }
+  }
   const btn = document.getElementById('cart-btn');
   if(btn) btn.setAttribute('aria-label', 'سبد خرید، ' + total + ' کالا');
+
+  // The mobile bottom bar mirrors the same number.
+  const navBadge = document.getElementById('nav-cart-count');
+  if(navBadge) navBadge.textContent = total;
 }
+/* ------------------------------------------------------------------- totals */
+
+// Shipping and coupon rules come from the server so the price the customer
+// sees in the cart is the price the order is stored with.
+let storeSettings = { shippingCost: 0, freeShippingFrom: 0, shippingNote: '', packingNote: '' };
+let appliedCoupon = null;
+
+async function loadSettings(){
+  if(!API_ONLINE) return;
+  try {
+    const data = await api('/api/settings');
+    if(data && typeof data === 'object') storeSettings = { ...storeSettings, ...data };
+  } catch(e){}
+  renderCart();
+}
+
+function cartSubtotal(){
+  return cart.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.q) || 0), 0);
+}
+
+function computeTotals(){
+  const subtotal = cartSubtotal();
+  let discount = 0;
+  let coupon = '';
+
+  if(appliedCoupon){
+    const minTotal = Number(appliedCoupon.minTotal) || 0;
+    if(minTotal > 0 && subtotal < minTotal){
+      appliedCoupon = null;
+      couponMessage(`این کد برای سفارش بالای ${minTotal.toLocaleString()} تومان است`, 'error');
+    } else {
+      discount = appliedCoupon.type === 'percent'
+        ? Math.round((subtotal * Number(appliedCoupon.value)) / 100)
+        : Number(appliedCoupon.value) || 0;
+      discount = Math.min(Math.max(0, discount), subtotal);
+      coupon = appliedCoupon.code;
+    }
+  }
+
+  const goods = subtotal - discount;
+  const freeFrom = Number(storeSettings.freeShippingFrom) || 0;
+  const free = freeFrom > 0 && goods >= freeFrom;
+  const shipping = cart.length === 0 ? 0 : (free ? 0 : Number(storeSettings.shippingCost) || 0);
+
+  return { subtotal, discount, shipping, total: goods + shipping, coupon, free };
+}
+
+function money(value){
+  return (+value || 0).toLocaleString() + ' تومان';
+}
+
+function couponMessage(text, type){
+  const el = document.getElementById('coupon-message');
+  if(!el) return;
+  el.textContent = text || '';
+  el.className = 'coupon-message' + (text ? ' show ' + (type || 'ok') : '');
+}
+
 function renderCart(){
-  let t=0, box=document.getElementById('cart-items');
+  const box=document.getElementById('cart-items');
+  if(!box) return;
   box.innerHTML='';
   if(cart.length===0){
     box.innerHTML='<p style="text-align:center;color:#9ca3af;font-size:13px;padding:14px 0">سبد خرید خالی است</p>';
   }
   cart.forEach((i,idx)=>{
-    t+=i.price*i.q;
     const flavorBadge = i.flavor ? `<span class="cart-item-flavor">🍬 ${escapeHtml(i.flavor)}</span>` : '';
     box.innerHTML+=`<div class="cart-item">
       <span>${escapeHtml(i.name)}${flavorBadge}</span>
-      <span>
-        <button onclick="changeQty(${idx},-1)">−</button>
-        ${i.q}
-        <button onclick="changeQty(${idx},1)">+</button>
+      <span class="cart-qty">
+        <button type="button" onclick="changeQty(${idx},-1)" aria-label="کاهش تعداد">−</button>
+        <span>${i.q}</span>
+        <button type="button" onclick="changeQty(${idx},1)" aria-label="افزایش تعداد">+</button>
       </span>
       <span>${(i.price*i.q).toLocaleString()}</span>
     </div>`;
   });
-  document.getElementById('cart-total').innerText='جمع: '+t.toLocaleString()+' تومان';
+
+  const totals = computeTotals();
+
+  const subtotalEl = document.getElementById('sum-subtotal');
+  if(subtotalEl) subtotalEl.textContent = money(totals.subtotal);
+
+  const discountRow = document.getElementById('sum-discount-row');
+  const discountEl = document.getElementById('sum-discount');
+  if(discountRow) discountRow.hidden = totals.discount <= 0;
+  if(discountEl) discountEl.textContent = '− ' + money(totals.discount);
+
+  const shippingEl = document.getElementById('sum-shipping');
+  if(shippingEl){
+    if(cart.length === 0) shippingEl.textContent = '—';
+    else if(totals.shipping === 0) shippingEl.textContent = totals.free ? 'رایگان 🎉' : 'رایگان';
+    else shippingEl.textContent = money(totals.shipping);
+  }
+
+  const totalEl = document.getElementById('sum-total');
+  if(totalEl) totalEl.textContent = money(totals.total);
+
+  const noteEl = document.getElementById('cart-shipping-note');
+  if(noteEl){
+    const notes = [storeSettings.shippingNote, storeSettings.packingNote].filter(Boolean);
+    noteEl.textContent = notes.join(' · ');
+    noteEl.hidden = notes.length === 0;
+  }
+
+  const couponInput = document.getElementById('coupon-input');
+  const couponBtn = document.getElementById('coupon-btn');
+  if(couponInput) couponInput.value = appliedCoupon ? appliedCoupon.code : '';
+  if(couponBtn) couponBtn.textContent = appliedCoupon ? 'حذف' : 'اعمال';
+  if(couponInput) couponInput.readOnly = !!appliedCoupon;
+
   const btn=document.getElementById('checkout-btn');
-  if(btn) btn.disabled = cart.length === 0;
+  if(btn){
+    btn.disabled = cart.length === 0;
+    if(cart.length) btn.textContent = `ثبت سفارش — ${money(totals.total)}`;
+    else btn.textContent = 'ثبت سفارش';
+  }
   updateCartCount();
 }
 
+function couponKeydown(event){
+  if(event.key === 'Enter'){
+    event.preventDefault();
+    applyCoupon();
+  }
+}
+
+async function applyCoupon(){
+  const input = document.getElementById('coupon-input');
+  if(!input) return;
+
+  if(appliedCoupon){
+    appliedCoupon = null;
+    couponMessage('');
+    renderCart();
+    return;
+  }
+
+  const code = input.value.trim().toUpperCase();
+  if(!code){ couponMessage('کد تخفیف را وارد کن', 'error'); return; }
+  if(cart.length === 0){ couponMessage('اول محصول به سبد اضافه کن', 'error'); return; }
+  if(!API_ONLINE){ couponMessage('برای استفاده از کد، سایت را از طریق سرور باز کن', 'error'); return; }
+
+  const btn = document.getElementById('coupon-btn');
+  if(btn){ btn.disabled = true; btn.textContent = '...'; }
+  try {
+    const data = await api('/api/coupon/check', {
+      method: 'POST',
+      body: { code, subtotal: cartSubtotal() },
+    });
+    appliedCoupon = {
+      code: data.code,
+      type: data.type || 'percent',
+      value: Number(data.value) || 0,
+      minTotal: Number(data.minTotal) || 0,
+      label: data.label,
+    };
+    couponMessage(`✓ ${data.label} اعمال شد`, 'ok');
+    showToast(`✓ ${data.label} اعمال شد`);
+  } catch(error){
+    appliedCoupon = null;
+    couponMessage(error.message || 'کد تخفیف معتبر نیست', 'error');
+  } finally {
+    if(btn) btn.disabled = false;
+    renderCart();
+  }
+}
+
 function changeQty(idx, delta){
-  cart[idx].q += delta;
-  if(cart[idx].q < 1) cart.splice(idx,1);
+  const item = cart[idx];
+  if(!item) return;
+
+  if(delta > 0){
+    const card = [...document.querySelectorAll('.product')].find(p =>
+      (item.id && p.dataset.id === item.id) || p.dataset.name === (item.baseName || item.name));
+    const stock = stockLimitOf(card);
+    if(stock >= 0 && cartQuantityFor(item.id, item.name) >= stock){
+      showToast(`فقط ${stock.toLocaleString('fa-IR')} عدد موجود است`);
+      return;
+    }
+  }
+
+  item.q += delta;
+  if(item.q < 1) cart.splice(idx,1);
   saveCart();
 }
 
@@ -761,13 +1187,22 @@ async function sendOrder(){
   if(!API_ONLINE){ showToast('برای ثبت سفارش، سایت را از طریق سرور باز کن'); return; }
 
   const btn=document.getElementById('checkout-btn');
-  const label=btn.innerText;
   btn.disabled=true; btn.innerText='در حال ثبت...';
   try{
     const note=document.getElementById('co-note').value.trim();
-    const created=await api('/api/orders',{method:'POST',body:{customerName:name,phone,note,items:orderItemsPayload()}});
+    const created=await api('/api/orders',{method:'POST',body:{
+      customerName:name,
+      phone,
+      note,
+      coupon:appliedCoupon ? appliedCoupon.code : '',
+      items:orderItemsPayload()
+    }});
     localStorage.setItem('dookam_customer', JSON.stringify({name, phone}));
+    const orderCode = String(created.id).slice(0, 8);
+    localStorage.setItem('dookam_last_order', JSON.stringify({ code: orderCode, phone }));
     cart=[];
+    appliedCoupon=null;
+    couponMessage('');
     saveCart();
     showToast('✓ سفارش ثبت شد، به‌زودی تماس می‌گیریم');
     document.getElementById('co-note').value='';
@@ -775,15 +1210,18 @@ async function sendOrder(){
       `<div style="text-align:center;padding:18px 8px">
         <div style="font-size:34px;margin-bottom:8px">✅</div>
         <div style="font-weight:800;margin-bottom:6px">سفارش ثبت شد</div>
-        <div style="font-size:11px;color:#9ca3af">کد سفارش: ${String(created.id).slice(0,8)}</div>
+        <div style="font-size:11px;color:#9ca3af">کد سفارش: <b dir="ltr">${escapeHtml(orderCode)}</b></div>
         <div style="font-size:11px;color:#9ca3af;margin-top:4px">مبلغ: ${Number(created.total).toLocaleString()} تومان</div>
+        <a class="track-link" href="/track?code=${encodeURIComponent(orderCode)}&phone=${encodeURIComponent(phone)}">🔎 پیگیری سفارش</a>
       </div>`;
     if(typeof refreshOrders==='function' && isAdminLoggedIn) refreshOrders();
   }catch(error){
     showToast('❌ '+(error.message||'ثبت سفارش نشد'));
   }finally{
-    btn.innerText=label;
-    btn.disabled=cart.length===0;
+    // The cart was just emptied, so restore the idle button without redrawing
+    // the panel (that would wipe the "order placed" message above).
+    btn.textContent = cart.length ? `ثبت سفارش — ${money(computeTotals().total)}` : 'ثبت سفارش';
+    btn.disabled = cart.length===0;
   }
 }
 
@@ -802,36 +1240,73 @@ function sendContact(){
 }
 
 
-function handleImageUpload(event, inputId, previewId){
+// Images are stored as real files under assets/img/uploads when the server is
+// running. Keeping megabytes of base64 inside the database made the shop slow,
+// so the browser only falls back to base64 when the page is opened from disk.
+async function handleImageUpload(event, inputId, previewId){
   const file = event.target.files[0];
   if(!file) return;
 
-  const maxSize = 500 * 1024;
-  if(file.size > maxSize){
-    compressImage(file, 500, 0.7).then(dataUrl => {
-      document.getElementById(inputId).value = dataUrl;
-      showImagePreview(dataUrl, previewId);
-      showToast('✓ عکس فشرده و آپلود شد');
-    });
+  if(!file.type.startsWith('image/')){
+    showToast('❌ فقط فایل عکس قبول می‌شود');
+    return;
+  }
+  if(file.size > 5 * 1024 * 1024){
+    showToast('❌ حجم عکس بیشتر از ۵ مگابایت است');
     return;
   }
 
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    const dataUrl = e.target.result;
-    document.getElementById(inputId).value = dataUrl;
-    showImagePreview(dataUrl, previewId);
-    showToast('✓ عکس انتخاب شد');
-  };
-  reader.readAsDataURL(file);
+  const preview = document.getElementById(previewId);
+  if(preview){
+    preview.classList.add('show');
+    preview.innerHTML = '<div class="img-uploading">⏳ در حال آپلود...</div>';
+  }
+
+  if(API_ONLINE && isAdminLoggedIn){
+    try {
+      const res = await fetch('/api/admin/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': file.type },
+        body: file,
+        credentials: 'same-origin',
+      });
+      const data = await res.json().catch(() => null);
+      if(!res.ok) throw new Error((data && data.error) || 'آپلود انجام نشد');
+      document.getElementById(inputId).value = data.url;
+      showImagePreview(data.url, previewId);
+      showToast('✓ عکس آپلود شد');
+      return;
+    } catch(error){
+      showToast('❌ ' + (error.message || 'آپلود انجام نشد'));
+      removeImage(previewId);
+      return;
+    }
+  }
+
+  // Offline preview: shrink the picture so localStorage does not overflow.
+  const dataUrl = file.size > 500 * 1024
+    ? await compressImage(file, 800, 0.75)
+    : await readAsDataUrl(file);
+  document.getElementById(inputId).value = dataUrl;
+  showImagePreview(dataUrl, previewId);
+  showToast('✓ عکس انتخاب شد');
+}
+
+function readAsDataUrl(file){
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = (e) => resolve(e.target.result);
+    reader.readAsDataURL(file);
+  });
 }
 
 function showImagePreview(src, previewId){
   const preview = document.getElementById(previewId);
   if(!preview) return;
+  const safeSrc = escapeHtml(src);
   preview.innerHTML = `
     <button type="button" class="remove-img" onclick="removeImage('${previewId}')">✕</button>
-    <img src="${src}" alt="">
+    <img src="${safeSrc}" alt="">
   `;
   preview.classList.add('show');
 }
@@ -922,6 +1397,7 @@ function openUserModal(tab){
   const modal = document.getElementById('user-modal');
   if(!modal) return;
   modal.classList.add('show');
+  syncAdminResume();
   if(currentUser){
     showAccountView();
     return;
@@ -931,6 +1407,12 @@ function openUserModal(tab){
   switchAuthTab(tab || 'login');
   const focusId = tab === 'register' ? 'register-name' : 'login-phone';
   setTimeout(() => document.getElementById(focusId)?.focus(), 120);
+}
+
+// A signed-in admin can jump back into the panel from the same login window.
+function syncAdminResume(){
+  const btn = document.getElementById('admin-resume-btn');
+  if(btn) btn.style.display = isAdminLoggedIn ? '' : 'none';
 }
 
 function closeUserModal(){
@@ -1019,10 +1501,10 @@ async function submitUserLogin(event){
       setUserButton(null);
       closeUserModal();
       isAdminLoggedIn = true;
-      document.getElementById('admin-login-modal').classList.remove('show');
       document.getElementById('admin-panel').classList.add('show');
       if(typeof renderAdminProducts === 'function') renderAdminProducts();
       if(typeof refreshOrders === 'function') refreshOrders();
+      if(typeof startOrderPolling === 'function') startOrderPolling();
       showToast('✓ خوش اومدی ادمین!');
       return;
     }
@@ -1086,119 +1568,38 @@ async function refreshAdminSession(){
   } catch(e){
     isAdminLoggedIn = false;
   }
-}
-
-function openAdminLogin(){
-  openAdminPanel();
+  syncAdminResume();
 }
 
 /* -------------------------------------------------------------------- admin */
 
-let loginAttempts = 0;
-let lockoutUntil = 0;
-let lockoutInterval = null;
 let isAdminLoggedIn = false;
 
+// The admin panel has exactly one way in: the normal «ورود / ثبت‌نام» form.
+// Entering the admin phone number and the admin password there opens the panel.
 function openAdminPanel(){
   if(isAdminLoggedIn){
     document.getElementById('admin-panel').classList.add('show');
     refreshAdminData();
-  } else {
-    document.getElementById('admin-login-modal').classList.add('show');
-    document.getElementById('admin-password').value = '';
-    setTimeout(() => document.getElementById('admin-password').focus(), 100);
-  }
-}
-
-async function checkAdminPassword(){
-  if(Date.now() < lockoutUntil){
-    showToast('⏳ لطفاً صبر کن');
+    startOrderPolling();
     return;
   }
-  const inputEl = document.getElementById('admin-password');
-  const input = inputEl.value;
-  if(!input){ showToast('رمز رو وارد کن'); inputEl.focus(); return; }
-  if(!API_ONLINE){
-    showToast('❌ صفحه را با start.bat باز کن تا سرور فعال شود');
-    return;
-  }
-
-  const btn = document.getElementById('admin-login-btn');
-  btn.disabled = true;
-  try {
-    await api('/api/admin/login', { method: 'POST', body: { password: input } });
-    loginAttempts = 0;
-    isAdminLoggedIn = true;
-    document.getElementById('admin-login-modal').classList.remove('show');
-    document.getElementById('admin-panel').classList.add('show');
-    renderAdminProducts();
-    if(typeof refreshOrders === 'function') refreshOrders();
-    showToast('✓ خوش اومدی ادمین!');
-  } catch(error){
-    if(error.status === 429){
-      lockoutUntil = Date.now() + Number(error.data?.retryAfter || 60) * 1000;
-      loginAttempts = 0;
-      startLockoutTimer();
-      showToast('⛔ تلاش‌های زیاد! یک دقیقه صبر کن');
-    } else if(error.status === 401){
-      loginAttempts++;
-      const left = error.data?.attemptsLeft;
-      showToast(left ? `❌ رمز اشتباه (${left} تلاش دیگه)` : '❌ رمز اشتباه');
-      inputEl.value = '';
-      inputEl.focus();
-    } else if(!error.status){
-      showToast('❌ سرور در دسترس نیست، start.bat را اجرا کن');
-    } else {
-      showToast('❌ ' + (error.message || 'ورود انجام نشد'));
-    }
-  } finally {
-    btn.disabled = false;
-  }
+  closeAdminPanel();
+  openUserModal('login');
+  authMessage('برای ورود به پنل مدیریت، شماره و رمز ادمین را وارد کن', 'info');
 }
 
-function startLockoutTimer(){
-  const timerEl = document.getElementById('lockout-timer');
-  const loginBtn = document.getElementById('admin-login-btn');
-  const passwordInput = document.getElementById('admin-password');
-  
-  timerEl.style.display = 'block';
-  loginBtn.disabled = true;
-  loginBtn.style.opacity = '0.5';
-  loginBtn.style.cursor = 'not-allowed';
-  passwordInput.disabled = true;
-  
-  if(lockoutInterval) clearInterval(lockoutInterval);
-  
-  function updateTimer(){
-    const remaining = Math.ceil((lockoutUntil - Date.now()) / 1000);
-    
-    if(remaining > 0){
-      timerEl.innerText = `⏳ ${remaining} ثانیه صبر کن...`;
-    } else {
-      timerEl.style.display = 'none';
-      timerEl.innerText = '';
-      loginBtn.disabled = false;
-      loginBtn.style.opacity = '1';
-      loginBtn.style.cursor = 'pointer';
-      passwordInput.disabled = false;
-      passwordInput.focus();
-      clearInterval(lockoutInterval);
-      lockoutInterval = null;
-    }
-  }
-  
-  updateTimer();
-  lockoutInterval = setInterval(updateTimer, 1000);
-}
-
-function closeAdminLogin(){
-  document.getElementById('admin-login-modal').classList.remove('show');
+function closeAdminPanel(){
+  const panel = document.getElementById('admin-panel');
+  if(panel) panel.classList.remove('show');
+  stopOrderPolling();
 }
 
 async function logoutAdmin(){
   try { if(API_ONLINE) await api('/api/admin/logout', { method: 'POST', body: {} }); } catch(e){}
   isAdminLoggedIn = false;
-  document.getElementById('admin-panel').classList.remove('show');
+  closeAdminPanel();
+  syncAdminResume();
   showToast('خارج شدی');
 }
 
@@ -1208,6 +1609,7 @@ const ADMIN_TABS = {
   products: { title: 'محصولات', sub: 'مدیریت کاتالوگ فروشگاه' },
   add: { title: 'افزودن محصول', sub: 'یک محصول تازه به فروشگاه اضافه کن' },
   users: { title: 'کاربران', sub: 'حساب‌های ثبت‌نام‌شده در سایت' },
+  settings: { title: 'ارسال و تخفیف', sub: 'هزینهٔ ارسال، ارسال رایگان و کدهای تخفیف' },
   tools: { title: 'ابزارها', sub: 'پشتیبان‌گیری، بازیابی و اطلاعات سیستم' },
 };
 
@@ -1233,7 +1635,8 @@ function switchAdminTab(name, btn){
   if(name === 'orders'){ loadProductOptions(); attachSaleFormListeners(); refreshOrders(); }
   if(name === 'products' || name === 'add') renderAdminProducts();
   if(name === 'dashboard') renderSalesViews();
-  if(name === 'tools') renderAdminInfo();
+  if(name === 'settings') loadAdminSettings();
+  if(name === 'tools'){ renderAdminInfo(); loadAdminSms(); loadAdminReviews(); }
 }
 
 function openAdminTab(name){
@@ -1260,6 +1663,12 @@ function renderAdminProducts(filter = ''){
     const cat = p.dataset.category || '';
     const img = p.querySelector('img')?.src || '';
     const catName = catNames[cat] || cat;
+    const stock = p.dataset.stock === undefined ? -1 : Number(p.dataset.stock);
+    const stockText = stock < 0
+      ? '<span class="stock-chip unlimited">نامحدود</span>'
+      : stock === 0
+        ? '<span class="stock-chip out">ناموجود</span>'
+        : `<span class="stock-chip${stock <= 5 ? ' low' : ''}">${stock.toLocaleString('fa-IR')} عدد</span>`;
 
     if(filter && !name.toLowerCase().includes(filter.toLowerCase())) return;
 
@@ -1272,6 +1681,7 @@ function renderAdminProducts(filter = ''){
           <div class="admin-product-meta">
             <span class="admin-product-price">${price.toLocaleString()} تومان</span>
             <span class="admin-product-cat">${catName}</span>
+            ${stockText}
           </div>
         </div>
         <div class="admin-product-actions">
@@ -1307,25 +1717,35 @@ function createProductCard(data){
   if(data.id) card.dataset.id = data.id;
   if(data.img2) card.dataset.img2 = data.img2;
   if(data.img3) card.dataset.img3 = data.img3;
+  if(data.description) card.dataset.description = data.description;
+  if(data.stock !== undefined && data.stock !== null) card.dataset.stock = data.stock;
 
   const badgeText = data.badge || '';
   let badgeClass = data.badgeClass || '';
   if(!badgeClass && badgeText) badgeClass = badgeText === 'ناموجود' ? 'badge out' : 'badge';
-  const disabled = data.disabled ? ' disabled' : '';
+  const stock = data.stock === undefined || data.stock === null ? -1 : Number(data.stock);
+  const outOfStock = stock === 0;
+  const disabled = (data.disabled || outOfStock) ? ' disabled' : '';
   // Product text and URLs come from the database, so escape before they enter
   // innerHTML; otherwise an imported product name could inject a script.
   const name = escapeHtml(data.name);
   const note = escapeHtml(data.note);
   const img = escapeHtml(data.img || '');
+  const shownBadge = outOfStock ? 'ناموجود' : badgeText;
+  const shownBadgeClass = outOfStock ? 'badge out' : badgeClass;
+  const stockHint = stock > 0 && stock <= 5
+    ? `<div class="stock-hint low">${stock.toLocaleString('fa-IR')} عدد باقی مانده</div>`
+    : '';
 
   card.innerHTML = `
     <div class="product-img-wrap">
-      ${badgeText ? `<span class="${escapeHtml(badgeClass)}">${escapeHtml(badgeText)}</span>` : ''}
+      ${shownBadge ? `<span class="${escapeHtml(shownBadgeClass)}">${escapeHtml(shownBadge)}</span>` : ''}
       <img src="${img}" loading="lazy" decoding="async" alt="${name}">
     </div>
     <h3>${name}</h3>
     <div class="price">${(+data.price).toLocaleString()} تومان</div>
     ${note ? `<div class="note">${note}</div>` : ''}
+    ${stockHint}
     <button class="add-cart"${disabled}>افزودن</button>
   `;
 
@@ -1343,6 +1763,10 @@ function addNewProduct(e){
   const img2 = document.getElementById('new-img2').value.trim();
   const img3 = document.getElementById('new-img3').value.trim();
   const note = document.getElementById('new-note').value.trim();
+  const descEl = document.getElementById('new-desc');
+  const description = descEl ? descEl.value.trim() : '';
+  const stockRaw = document.getElementById('new-stock') ? document.getElementById('new-stock').value.trim() : '';
+  const stock = stockRaw === '' ? -1 : Math.max(0, parseInt(stockRaw, 10) || 0);
 
   if(!name || !price){
     showToast('❌ نام و قیمت اجباریه');
@@ -1364,7 +1788,9 @@ function addNewProduct(e){
     badge: badgeMap[badge] || '',
     badgeClass: badge === 'out' ? 'badge out' : (badge ? 'badge' : ''),
     note,
-    disabled: badge === 'out'
+    description,
+    stock,
+    disabled: badge === 'out' || stock === 0
   });
 
   document.getElementById('products-container').appendChild(card);
@@ -1406,6 +1832,7 @@ function editProduct(index){
 
   const currentName = product.dataset.name;
   const currentPrice = product.dataset.price;
+  const currentStock = product.dataset.stock === undefined ? '-1' : product.dataset.stock;
 
   const newName = prompt('نام جدید:', currentName);
   if(newName === null) return;
@@ -1413,10 +1840,31 @@ function editProduct(index){
   const newPrice = prompt('قیمت جدید (تومان):', currentPrice);
   if(newPrice === null) return;
 
+  const newStock = prompt('موجودی انبار (خالی یا -1 یعنی نامحدود، ۰ یعنی ناموجود):', currentStock);
+  if(newStock === null) return;
+
+  const newDesc = prompt('توضیحات کامل محصول (خالی بگذاری، متن پیش‌فرض می‌آید):', product.dataset.description || '');
+  if(newDesc === null) return;
+
   product.dataset.name = newName.trim();
   product.dataset.price = newPrice.trim();
+  product.dataset.description = newDesc.trim();
+  const stockValue = newStock.trim() === '' ? -1 : Math.max(-1, parseInt(newStock, 10) || 0);
+  product.dataset.stock = String(stockValue);
   product.querySelector('h3').innerText = newName.trim();
   product.querySelector('.price').innerText = (+newPrice).toLocaleString() + ' تومان';
+
+  // Keep the card's badge and button in step with the new stock count.
+  const addBtn = product.querySelector('.add-cart');
+  if(addBtn) addBtn.disabled = stockValue === 0;
+  let badge = product.querySelector('.badge');
+  if(stockValue === 0 && !badge){
+    badge = document.createElement('span');
+    badge.className = 'badge out';
+    product.querySelector('.product-img-wrap')?.prepend(badge);
+  }
+  if(badge) badge.innerText = stockValue === 0 ? 'ناموجود' : (badge.innerText === 'ناموجود' ? '' : badge.innerText);
+  if(badge && !badge.innerText) badge.remove();
 
   saveCustomProducts();
   renderAdminProducts();
@@ -1439,6 +1887,8 @@ function saveCustomProducts(){
       badge: p.querySelector('.badge')?.innerText || '',
       badgeClass: p.querySelector('.badge')?.className || '',
       note: p.querySelector('.note')?.innerText || '',
+      description: p.dataset.description || '',
+      stock: p.dataset.stock === undefined ? -1 : Number(p.dataset.stock),
       disabled: p.querySelector('.add-cart')?.disabled || false
     });
   });
@@ -1470,9 +1920,11 @@ function loadCustomProducts(){
       card.dataset.category = p.category;
       if(p.img2) card.dataset.img2 = p.img2;
       if(p.img3) card.dataset.img3 = p.img3;
+      if(p.stock !== undefined) card.dataset.stock = p.stock;
 
       const isOut = p.badge === 'ناموجود';
-      const disabled = p.disabled || isOut ? ' disabled' : '';
+      const outOfStock = Number(p.stock) === 0;
+      const disabled = p.disabled || isOut || outOfStock ? ' disabled' : '';
 
       card.innerHTML = `
         <div class="product-img-wrap">
@@ -1492,7 +1944,26 @@ function loadCustomProducts(){
   }
 }
 
-function exportProducts(){
+// Full backup straight from the server: products, orders, customers, settings
+// and coupons in one file. Falls back to the page contents when the API is off.
+async function exportProducts(){
+  if(API_ONLINE && isAdminLoggedIn){
+    try {
+      const res = await fetch('/api/admin/backup', { credentials: 'same-origin' });
+      if(res.ok){
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `dookam-backup-${new Date().toISOString().split('T')[0]}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('✓ پشتیبان کامل (محصولات، سفارش‌ها، کاربران) ذخیره شد');
+        return;
+      }
+    } catch(e){}
+  }
+
   const products = [];
   document.querySelectorAll('.product').forEach(p => {
     products.push({
@@ -1505,6 +1976,7 @@ function exportProducts(){
       badge: p.querySelector('.badge')?.innerText || '',
       badgeClass: p.querySelector('.badge')?.className || '',
       note: p.querySelector('.note')?.innerText || '',
+      stock: p.dataset.stock === undefined ? -1 : Number(p.dataset.stock),
       disabled: p.querySelector('.add-cart')?.disabled || false
     });
   });
@@ -1529,8 +2001,10 @@ function importProducts(event){
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
-      const products = JSON.parse(e.target.result);
-      if(!Array.isArray(products)) throw new Error('فرمت اشتباه');
+      const parsed = JSON.parse(e.target.result);
+      // Both the old product-only array and the new full backup are accepted.
+      const products = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.products) ? parsed.products : null);
+      if(!products) throw new Error('فرمت اشتباه');
 
       localStorage.setItem('customProducts', JSON.stringify(products));
       loadCustomProducts();
@@ -1552,13 +2026,6 @@ function reinitProductHandlers(){
   attachCartButtons();
   updateWishlistCount();
 }
-
-document.addEventListener('click', (e) => {
-  if(e.target.id === 'admin-login-modal'){
-    closeAdminLogin();
-  }
-});
-
 
 function loadProductOptions(){
   const select = document.getElementById('sale-product');
@@ -1620,6 +2087,8 @@ async function refreshOrders(){
     return;
   }
   if(!API_ONLINE) return;
+  const listEl = document.getElementById('sales-list');
+  if(listEl && !adminOrders.length) listEl.innerHTML = skeletonRows(4, 'skeleton-order');
   try {
     const list = await api('/api/admin/orders');
     adminOrders = Array.isArray(list) ? list : [];
@@ -1633,7 +2102,47 @@ async function refreshOrders(){
     }
   }
   renderSalesViews();
+  checkNewOrders();
 }
+
+/* ------------------------------------------------------- new order alerts */
+
+let lastPendingCount = -1;
+let orderPollTimer = null;
+
+function checkNewOrders(){
+  const pending = adminOrders.filter(o => o.status === 'pending').length;
+  if(lastPendingCount >= 0 && pending > lastPendingCount){
+    const diff = pending - lastPendingCount;
+    showToast(`🔔 ${diff.toLocaleString('fa-IR')} سفارش جدید رسید`);
+    notifyTitle(diff);
+  }
+  lastPendingCount = pending;
+}
+
+function notifyTitle(count){
+  if(document.hidden){
+    document.title = `(${count.toLocaleString('fa-IR')}) سفارش جدید — دوکام`;
+  }
+}
+
+function startOrderPolling(){
+  if(orderPollTimer || !API_ONLINE) return;
+  orderPollTimer = setInterval(() => {
+    if(!isAdminLoggedIn){ stopOrderPolling(); return; }
+    if(!document.getElementById('admin-panel')?.classList.contains('show')) return;
+    refreshOrders();
+  }, 30000);
+}
+
+function stopOrderPolling(){
+  if(orderPollTimer){ clearInterval(orderPollTimer); orderPollTimer = null; }
+  lastPendingCount = -1;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if(!document.hidden) document.title = 'فروشگاه آنلاین دوکام';
+});
 
 function renderSalesViews(){
   renderSalesStats();
@@ -1923,6 +2432,7 @@ function renderSalesList(){
         <div class="sale-amount">${orderTotal(order).toLocaleString()}</div>
         <div class="sale-date">${dateStr}<br>${timeStr}</div>
         <select class="order-status-select" onchange="setOrderStatus('${order.id}', this.value)">${options}</select>
+        <button class="sale-print" onclick="printInvoice('${order.id}')" title="چاپ فاکتور">🧾</button>
         <button class="sale-delete" onclick="deleteSale('${order.id}')" title="حذف سفارش">🗑️</button>
       </div>
     `;
@@ -1942,6 +2452,115 @@ function deleteSale(id){
   api('/api/admin/orders/' + encodeURIComponent(id), { method: 'DELETE' })
     .then(() => { adminOrders = adminOrders.filter(o => o.id !== id); renderSalesViews(); showToast('✓ سفارش حذف شد'); })
     .catch(error => showToast('❌ ' + (error.message || 'حذف انجام نشد')));
+}
+
+// Printable invoice for one order. It opens a small window with its own styles,
+// so the admin panel layout is never disturbed by printing.
+function printInvoice(orderId){
+  const order = adminOrders.find(o => o.id === orderId);
+  if(!order){ showToast('❌ سفارش پیدا نشد'); return; }
+
+  const items = Array.isArray(order.items) ? order.items : [];
+  const lineTotal = item => (Number(item.unitPrice) || 0) * (Number(item.quantity) || 0);
+  const subtotal = Number(order.subtotal) > 0
+    ? Number(order.subtotal)
+    : items.reduce((sum, item) => sum + lineTotal(item), 0);
+  const shipping = Number(order.shipping) || 0;
+  const discount = Number(order.discount) || 0;
+  const total = orderTotal(order);
+
+  const when = new Date(order.createdAt || Date.now());
+  const dateStr = when.toLocaleDateString('fa-IR', { year: 'numeric', month: '2-digit', day: '2-digit' });
+  const timeStr = when.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+  const code = String(order.id || '').slice(0, 8);
+  const statusLabel = ORDER_STATUS_LABELS[order.status] || 'در انتظار تأیید';
+
+  const rows = items.length
+    ? items.map((item, index) => `
+        <tr>
+          <td>${faNumber(index + 1)}</td>
+          <td>${escapeHtml(item.name || 'محصول')}${item.flavor ? ' — ' + escapeHtml(item.flavor) : ''}</td>
+          <td>${faNumber(item.quantity)}</td>
+          <td>${(Number(item.unitPrice) || 0).toLocaleString()}</td>
+          <td>${lineTotal(item).toLocaleString()}</td>
+        </tr>`).join('')
+    : '<tr><td colspan="5" class="empty">این سفارش آیتمی ندارد</td></tr>';
+
+  const html = `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>فاکتور ${escapeHtml(code)} — دوکام</title>
+<link href="/assets/fonts/vazirmatn.css" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px;font-family:Vazirmatn,Tahoma,sans-serif;color:#111827;background:#fff;font-size:13px}
+  .head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #8b5cf6;padding-bottom:14px;margin-bottom:18px}
+  .brand{font-size:22px;font-weight:900;color:#7c3aed}
+  .brand small{display:block;font-size:11px;font-weight:600;color:#6b7280;margin-top:4px}
+  .doc{text-align:left;font-size:12px;color:#374151;line-height:1.9}
+  .doc b{color:#111827}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px}
+  .box{border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;line-height:2}
+  .box span{color:#6b7280;font-size:11px;display:block}
+  table{width:100%;border-collapse:collapse;margin-bottom:16px}
+  th,td{border:1px solid #e5e7eb;padding:8px 10px;text-align:right}
+  th{background:#f3f4f6;font-size:12px}
+  td.empty{text-align:center;color:#9ca3af}
+  .totals{margin-right:auto;width:60%;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden}
+  .totals div{display:flex;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #f3f4f6}
+  .totals div:last-child{border-bottom:none;background:#f5f3ff;font-weight:900;font-size:14px}
+  .note{margin-top:14px;font-size:12px;color:#374151;border-right:3px solid #8b5cf6;padding-right:10px}
+  .foot{margin-top:26px;border-top:1px dashed #d1d5db;padding-top:10px;font-size:11px;color:#6b7280;display:flex;justify-content:space-between}
+  @page{size:A4;margin:14mm}
+</style>
+</head>
+<body>
+  <div class="head">
+    <div class="brand">دوکام<small>فروشگاه آنلاین پاد و تنباکو</small></div>
+    <div class="doc">
+      <b>فاکتور فروش</b><br>
+      شماره: ${escapeHtml(code)}<br>
+      تاریخ: ${escapeHtml(dateStr)} — ${escapeHtml(timeStr)}<br>
+      وضعیت: ${escapeHtml(statusLabel)}
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="box"><span>مشتری</span>${escapeHtml(order.customerName || 'مهمان')}</div>
+    <div class="box"><span>شماره تماس</span>${escapeHtml(order.phone || '—')}</div>
+  </div>
+
+  <table>
+    <thead>
+      <tr><th style="width:40px">#</th><th>کالا</th><th style="width:70px">تعداد</th><th style="width:110px">قیمت واحد</th><th style="width:120px">جمع</th></tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>
+
+  <div class="totals">
+    <div><span>جمع کالاها</span><span>${subtotal.toLocaleString()} تومان</span></div>
+    <div><span>هزینهٔ ارسال</span><span>${shipping ? shipping.toLocaleString() + ' تومان' : 'رایگان'}</span></div>
+    ${discount ? `<div><span>تخفیف${order.coupon ? ' (' + escapeHtml(order.coupon) + ')' : ''}</span><span>− ${discount.toLocaleString()} تومان</span></div>` : ''}
+    <div><span>مبلغ نهایی</span><span>${total.toLocaleString()} تومان</span></div>
+  </div>
+
+  ${order.note ? `<div class="note">یادداشت سفارش: ${escapeHtml(order.note)}</div>` : ''}
+
+  <div class="foot">
+    <span>از خرید شما ممنونیم 🌿</span>
+    <span>ضمانت مرجوعی تا ۲۲ ساعت پس از دریافت</span>
+  </div>
+</body>
+</html>`;
+
+  const win = window.open('', '_blank');
+  if(!win){ showToast('❌ مرورگر پنجرهٔ چاپ را باز نکرد؛ اجازهٔ pop-up بده'); return; }
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+  setTimeout(() => { try { win.print(); } catch(e){} }, 400);
 }
 
 function renderTopProducts(){
@@ -2023,6 +2642,8 @@ async function refreshAdminUsers(){
     renderAdminUsers();
     return;
   }
+  const listEl = document.getElementById('admin-users-list');
+  if(listEl && !adminUsers.length) listEl.innerHTML = skeletonRows(4, 'skeleton-user');
   try {
     const list = await api('/api/admin/users');
     adminUsers = Array.isArray(list) ? list : [];
@@ -2127,6 +2748,271 @@ async function renderAdminInfo(){
     .join('');
 }
 
+/* ------------------------------------------------------- shipping & coupons */
+
+let adminCoupons = [];
+
+/* ------------------------------------------------------------------- sms */
+
+async function loadAdminSms(){
+  const box = document.getElementById('admin-sms-info');
+  if(!box) return;
+  if(!API_ONLINE || !isAdminLoggedIn) return;
+
+  const badge = document.getElementById('sms-status-badge');
+  try {
+    const data = await api('/api/admin/sms');
+    const configured = !!data.configured;
+    if(badge){
+      badge.textContent = configured ? '✓ آمادهٔ ارسال' : 'فقط ثبت در فایل';
+      badge.classList.toggle('sms-badge-on', configured);
+      badge.classList.toggle('sms-badge-off', !configured);
+    }
+    const rows = [
+      ['📡 سرویس', configured ? data.provider : 'تنظیم نشده'],
+      ['📱 شمارهٔ ادمین', data.adminPhone || '—'],
+      ['🗂️ پیام‌های ثبت‌شده', faNumber(data.outboxMessages || 0)],
+    ];
+    box.innerHTML = rows
+      .map(([label, value]) => `<div class="admin-info-row"><span>${label}</span><b>${escapeHtml(String(value))}</b></div>`)
+      .join('');
+  } catch(error){
+    box.innerHTML = '<div class="admin-info-row"><span>وضعیت پیامک خوانده نشد</span></div>';
+  }
+}
+
+async function loadAdminReviews(){
+  const box = document.getElementById('admin-reviews-list');
+  const count = document.getElementById('admin-reviews-count');
+  if(!box) return;
+  if(!API_ONLINE || !isAdminLoggedIn) return;
+
+  box.innerHTML = '<div class="admin-info-row"><span>در حال خواندن نظرات...</span></div>';
+  try {
+    const list = await api('/api/admin/reviews');
+    const reviews = Array.isArray(list) ? list : [];
+    if(count) count.textContent = reviews.length ? `${faNumber(reviews.length)} نظر` : 'بدون نظر';
+    if(!reviews.length){
+      box.innerHTML = '<div class="admin-info-row"><span>هنوز هیچ نظری ثبت نشده</span></div>';
+      return;
+    }
+    box.innerHTML = reviews.map(r => `
+      <div class="admin-review-row">
+        <div class="admin-review-head">
+          <b>${escapeHtml(r.name || 'مشتری')}</b>
+          <span class="admin-review-stars">${starsText(r.stars)}</span>
+        </div>
+        <span class="admin-review-product">${escapeHtml(r.productName || '')}</span>
+        <p class="admin-review-text">${escapeHtml(r.text || '')}</p>
+        <button type="button" class="admin-link admin-review-del" onclick="deleteAdminReview('${escapeHtml(r.id)}')">🗑️ حذف نظر</button>
+      </div>`).join('');
+  } catch(error){
+    box.innerHTML = '<div class="admin-info-row"><span>نظرات خوانده نشد</span></div>';
+  }
+}
+
+async function deleteAdminReview(id){
+  if(!API_ONLINE || !isAdminLoggedIn) return;
+  if(!confirm('این نظر حذف شود؟')) return;
+  try {
+    await api('/api/admin/reviews/' + encodeURIComponent(id), { method: 'DELETE' });
+    showToast('✓ نظر حذف شد');
+    loadAdminReviews();
+  } catch(error){
+    showToast('❌ ' + (error.message || 'حذف نشد'));
+  }
+}
+
+async function sendSmsTest(){
+  if(!API_ONLINE || !isAdminLoggedIn){ showToast('❌ وارد پنل شو'); return; }
+  const btn = document.getElementById('sms-test-btn');
+  if(btn){ btn.disabled = true; btn.textContent = 'در حال ارسال...'; }
+  try {
+    const data = await api('/api/admin/sms/test', { method: 'POST', body: {} });
+    if(data && data.ok){
+      showToast(data.simulated ? '✓ پیامک آزمایشی در فایل ثبت شد (سرویس تنظیم نشده)' : '✓ پیامک آزمایشی ارسال شد');
+    } else {
+      showToast('❌ ' + ((data && data.error) || 'ارسال نشد'));
+    }
+    loadAdminSms();
+  } catch(error){
+    showToast('❌ ' + (error.message || 'ارسال نشد'));
+  } finally {
+    if(btn){ btn.disabled = false; btn.textContent = '📤 ارسال پیامک آزمایشی'; }
+  }
+}
+
+async function loadAdminSettings(){
+  if(!API_ONLINE || !isAdminLoggedIn) return;
+  try {
+    const data = await api('/api/admin/settings');
+    const s = (data && data.settings) || {};
+    storeSettings = { ...storeSettings, ...s };
+    adminCoupons = Array.isArray(data && data.coupons) ? data.coupons : [];
+
+    const set = (id, value) => {
+      const el = document.getElementById(id);
+      if(el) el.value = value === undefined || value === null ? '' : value;
+    };
+    set('set-shipping', s.shippingCost || 0);
+    set('set-free-from', s.freeShippingFrom || 0);
+    set('set-shipping-note', s.shippingNote || '');
+    set('set-packing-note', s.packingNote || '');
+
+    renderCoupons();
+    renderCart();
+  } catch(error){
+    showToast('❌ ' + (error.message || 'تنظیمات بارگذاری نشد'));
+  }
+}
+
+async function saveShippingSettings(event){
+  event.preventDefault();
+  if(!API_ONLINE || !isAdminLoggedIn){ showToast('❌ وارد پنل شو'); return; }
+  const btn = document.getElementById('shipping-submit');
+  if(btn){ btn.disabled = true; btn.textContent = 'در حال ذخیره...'; }
+  try {
+    const data = await api('/api/admin/settings', {
+      method: 'POST',
+      body: {
+        settings: {
+          shippingCost: Number(document.getElementById('set-shipping').value) || 0,
+          freeShippingFrom: Number(document.getElementById('set-free-from').value) || 0,
+          shippingNote: document.getElementById('set-shipping-note').value,
+          packingNote: document.getElementById('set-packing-note').value,
+        },
+        coupons: adminCoupons,
+      },
+    });
+    storeSettings = { ...storeSettings, ...(data.settings || {}) };
+    adminCoupons = Array.isArray(data.coupons) ? data.coupons : adminCoupons;
+    renderCoupons();
+    renderCart();
+    showToast('✓ تنظیمات ارسال ذخیره شد');
+  } catch(error){
+    showToast('❌ ' + (error.message || 'ذخیره نشد'));
+  } finally {
+    if(btn){ btn.disabled = false; btn.textContent = '💾 ذخیرهٔ تنظیمات ارسال'; }
+  }
+}
+
+async function persistCoupons(){
+  const data = await api('/api/admin/settings', {
+    method: 'POST',
+    body: { coupons: adminCoupons },
+  });
+  adminCoupons = Array.isArray(data.coupons) ? data.coupons : adminCoupons;
+  renderCoupons();
+}
+
+async function addCoupon(event){
+  event.preventDefault();
+  if(!API_ONLINE || !isAdminLoggedIn){ showToast('❌ وارد پنل شو'); return; }
+
+  const code = document.getElementById('coupon-code').value.trim().toUpperCase();
+  const type = document.getElementById('coupon-type').value;
+  const value = Number(document.getElementById('coupon-value').value) || 0;
+  const minTotal = Number(document.getElementById('coupon-min').value) || 0;
+  const maxUses = Number(document.getElementById('coupon-max').value) || 0;
+
+  if(!/^[A-Z0-9_-]{3,30}$/.test(code)){
+    showToast('❌ کد فقط حروف انگلیسی، عدد، - و _ باشد');
+    return;
+  }
+  if(value <= 0){ showToast('❌ مقدار تخفیف را وارد کن'); return; }
+  if(type === 'percent' && value > 90){ showToast('❌ درصد تخفیف حداکثر ۹۰ است'); return; }
+  if(adminCoupons.some(c => c.code === code)){ showToast('❌ این کد قبلاً ساخته شده'); return; }
+
+  adminCoupons = [...adminCoupons, { code, type, value, minTotal, maxUses, uses: 0, active: true }];
+  try {
+    await persistCoupons();
+    event.target.reset();
+    showToast('✓ کد تخفیف ساخته شد');
+  } catch(error){
+    adminCoupons = adminCoupons.filter(c => c.code !== code);
+    showToast('❌ ' + (error.message || 'ذخیره نشد'));
+  }
+}
+
+async function toggleCoupon(code){
+  adminCoupons = adminCoupons.map(c => (c.code === code ? { ...c, active: !c.active } : c));
+  try { await persistCoupons(); } catch(error){ showToast('❌ ' + (error.message || 'ذخیره نشد')); }
+}
+
+async function removeCoupon(code){
+  if(!confirm(`کد تخفیف ${code} حذف شود؟`)) return;
+  const before = adminCoupons;
+  adminCoupons = adminCoupons.filter(c => c.code !== code);
+  try {
+    await persistCoupons();
+    showToast('✓ کد حذف شد');
+  } catch(error){
+    adminCoupons = before;
+    renderCoupons();
+    showToast('❌ ' + (error.message || 'حذف نشد'));
+  }
+}
+
+function renderCoupons(){
+  const box = document.getElementById('coupon-list');
+  const hint = document.getElementById('coupons-count-hint');
+  if(hint) hint.textContent = `${adminCoupons.length.toLocaleString('fa-IR')} کد`;
+  if(!box) return;
+
+  if(!adminCoupons.length){
+    box.innerHTML = '<div class="admin-empty"><span class="emoji">🎟️</span>هنوز کد تخفیفی نساخته‌ای</div>';
+    return;
+  }
+
+  box.innerHTML = adminCoupons.map(coupon => {
+    const label = coupon.type === 'percent'
+      ? `${coupon.value}٪`
+      : `${Number(coupon.value).toLocaleString()} تومان`;
+    const limit = coupon.maxUses > 0 ? `${coupon.uses}/${coupon.maxUses}` : `${coupon.uses} استفاده`;
+    const min = coupon.minTotal > 0 ? `حداقل ${Number(coupon.minTotal).toLocaleString()} تومان` : 'بدون حداقل خرید';
+    return `<div class="coupon-item${coupon.active ? '' : ' inactive'}">
+      <div class="coupon-item-main">
+        <b dir="ltr">${escapeHtml(coupon.code)}</b>
+        <span class="coupon-amount">${escapeHtml(label)}</span>
+      </div>
+      <div class="coupon-item-meta">
+        <span>${escapeHtml(min)}</span>
+        <span>${escapeHtml(limit)}</span>
+      </div>
+      <div class="coupon-item-actions">
+        <button type="button" class="admin-btn-ghost" onclick="toggleCoupon('${escapeHtml(coupon.code)}')">${coupon.active ? 'غیرفعال' : 'فعال'}</button>
+        <button type="button" class="admin-delete-btn" onclick="removeCoupon('${escapeHtml(coupon.code)}')" title="حذف">🗑️</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ------------------------------------------------------------- admin password */
+
+async function changeAdminPassword(event){
+  event.preventDefault();
+  const current = document.getElementById('pw-current').value;
+  const next = document.getElementById('pw-new').value;
+  const repeat = document.getElementById('pw-repeat').value;
+  const btn = document.getElementById('pw-submit');
+
+  if(next !== repeat){ showToast('❌ تکرار رمز جدید یکسان نیست'); return; }
+  if(next.length < 6){ showToast('❌ رمز جدید حداقل ۶ کاراکتر باشد'); return; }
+
+  btn.disabled = true;
+  btn.textContent = 'در حال ذخیره...';
+  try {
+    await api('/api/admin/password', { method: 'POST', body: { currentPassword: current, newPassword: next } });
+    event.target.reset();
+    showToast('✓ رمز ادمین عوض شد');
+  } catch(error){
+    showToast('❌ ' + (error.message || 'تغییر رمز انجام نشد'));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔐 ذخیرهٔ رمز جدید';
+  }
+}
+
 function prefillCheckout(){
   let saved = null;
   if(currentUser) saved = { name: currentUser.name, phone: currentUser.phone };
@@ -2148,6 +3034,90 @@ document.querySelector('.category-btn.active').click();
 updateWishlistCount();
 renderCart();
 prefillCheckout();
+loadSettings();
 refreshUserSession();
 refreshAdminSession();
 loadProductsFromServer();
+
+/* ------------------------------------------------------- modern polish */
+// Header tightens after the first scroll and sections fade in as they arrive.
+(function initModernPolish(){
+  const header = document.querySelector('header');
+  if(header){
+    const sync = () => header.classList.toggle('scrolled', window.scrollY > 24);
+    window.addEventListener('scroll', sync, { passive: true });
+    sync();
+  }
+
+  const reduceMotion = window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduceMotion || !('IntersectionObserver' in window)) return;
+
+  const targets = document.querySelectorAll(
+    '#products-section .section-head, #about-us, .site-footer, .hero-trust'
+  );
+  if(!targets.length) return;
+
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if(!entry.isIntersecting) return;
+      entry.target.classList.add('reveal-in');
+      observer.unobserve(entry.target);
+    });
+  }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+
+  targets.forEach(el => {
+    el.classList.add('reveal-ready');
+    observer.observe(el);
+  });
+})();
+
+/* ------------------------------------------------------- bottom nav (mobile) */
+(function initBottomNav(){
+  const nav = document.querySelector('.bottom-nav');
+  if(!nav) return;
+
+  const items = nav.querySelectorAll('.bottom-nav-item');
+  const setActive = (key) => {
+    items.forEach(el => el.classList.toggle('active', el.dataset.nav === key));
+  };
+
+  items.forEach(el => {
+    el.addEventListener('click', () => {
+      const key = el.dataset.nav;
+      if(key === 'home' || key === 'products' || key === 'cart') setActive(key);
+    });
+  });
+
+  // Highlight "محصولات" while the catalogue is on screen.
+  const products = document.getElementById('products-section');
+  if(products && 'IntersectionObserver' in window){
+    new IntersectionObserver((entries) => {
+      entries.forEach(entry => setActive(entry.isIntersecting ? 'products' : 'home'));
+    }, { threshold: 0.12 }).observe(products);
+  }
+})();
+
+/* ---------------------------------------------------- pointer spotlight */
+(function initSpotlight(){
+  const reduce = window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+  if(reduce || !finePointer) return;
+
+  let frame = 0;
+  let lastX = 0;
+  let lastY = 0;
+
+  window.addEventListener('pointermove', (event) => {
+    lastX = event.clientX;
+    lastY = event.clientY;
+    if(frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const root = document.documentElement;
+      root.style.setProperty('--mx', lastX + 'px');
+      root.style.setProperty('--my', lastY + 'px');
+    });
+  }, { passive: true });
+})();

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>پیگیری سفارش | فروشگاه دوکام</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="وضعیت سفارش خود را با شمارهٔ سفارش و شمارهٔ موبایل در فروشگاه دوکام پیگیری کنید.">
+<meta name="theme-color" content="#0f0f14">
+<meta name="robots" content="noindex, follow">
+<link rel="icon" type="image/png" href="tobacco-logo.png">
+<link href="assets/fonts/vazirmatn.css" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body class="track-page">
+
+<header id="top">
+  <a class="brand" href="/" style="text-decoration:none;color:inherit">
+    <img decoding="async" src="tobacco-logo.png" alt="لوگو">
+    <h2>فروشگاه دوکام</h2>
+  </a>
+  <div style="display:flex;align-items:center;gap:10px">
+    <nav aria-label="منوی اصلی">
+      <a href="/">خانه</a>
+      <a href="/#products-section">محصولات</a>
+      <a href="/track" aria-current="page">پیگیری سفارش</a>
+    </nav>
+    <button id="theme-toggle" onclick="toggleTheme()" title="تغییر تم" aria-label="تغییر تم روشن و تاریک">🌙</button>
+  </div>
+</header>
+
+<main class="track-main">
+  <div class="track-card">
+    <h1 class="track-title">🔎 پیگیری سفارش</h1>
+    <p class="track-sub">شمارهٔ سفارش و شمارهٔ موبایلی که سفارش را با آن ثبت کردی وارد کن.</p>
+
+    <form id="track-form" class="track-form" onsubmit="submitTrack(event)">
+      <div class="auth-field">
+        <label for="track-code">کد سفارش</label>
+        <input id="track-code" type="text" inputmode="text" autocomplete="off" placeholder="مثلاً e17a400e" required>
+      </div>
+      <div class="auth-field">
+        <label for="track-phone">شماره موبایل</label>
+        <input id="track-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="09xxxxxxxxx" required>
+      </div>
+      <button type="submit" class="auth-submit" id="track-submit">نمایش وضعیت سفارش</button>
+    </form>
+
+    <p class="auth-message" id="track-message" role="status"></p>
+
+    <div id="track-result" class="track-result" hidden></div>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-bottom">
+    ⚠️ فروش برای افراد زیر ۱۸ سال مجاز نیست · ©️ 2026 دخانیاتی دوکام
+  </div>
+</footer>
+
+<div id="global-toast" class="global-toast" role="status" aria-live="polite"></div>
+
+<script src="assets/js/track.js"></script>
+</body>
+</html>

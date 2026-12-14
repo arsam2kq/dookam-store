@@ -7,13 +7,18 @@ const zlib = require('node:zlib');
 const { promisify } = require('node:util');
 const { spawn } = require('node:child_process');
 const { createStore } = require('./db');
+const { createNotifier } = require('./sms');
 
 const ROOT = __dirname;
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const DB_FILE = path.join(DATA_DIR, 'store.json');
 const PASS_FILE = path.join(DATA_DIR, 'admin-password.txt');
+const PASS_JSON = path.join(DATA_DIR, 'admin-password.json');
 const PHONE_FILE = path.join(DATA_DIR, 'admin-phone.txt');
 const SEED_FILE = process.env.SEED_FILE || path.join(ROOT, 'product.seed.json');
+// Uploaded product photos live outside the database. Tests point this at a
+// temporary folder so a test run never deletes real shop images.
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(ROOT, 'assets', 'img', 'uploads');
 const PORT = Number(process.env.PORT || 3000);
 const SESSION_TTL = 8 * 60 * 60 * 1000;
 const MAX_FAILS = 5;
@@ -76,15 +81,60 @@ function normalizePhone(value) {
 
 /* --------------------------------------------------------- admin identity */
 
-function loadPassword() {
-  if (process.env.ADMIN_PASSWORD) return { value: process.env.ADMIN_PASSWORD, generated: false };
+// The admin password is kept as a scrypt hash, never as plain text. Older
+// installs still have data/admin-password.txt; it is hashed into
+// data/admin-password.json on the first start and then removed.
+function hashSecretSync(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function writePasswordRecord(record) {
+  const payload = JSON.stringify({ ...record, updatedAt: new Date().toISOString() }, null, 2);
+  const tmp = `${PASS_JSON}.tmp`;
+  fs.writeFileSync(tmp, payload + '\n');
+  fs.renameSync(tmp, PASS_JSON);
+  try { fs.rmSync(PASS_FILE, { force: true }); } catch {}
+}
+
+function readPasswordRecord() {
   try {
-    const saved = fs.readFileSync(PASS_FILE, 'utf8').trim();
-    if (saved) return { value: saved, generated: false };
+    const parsed = JSON.parse(fs.readFileSync(PASS_JSON, 'utf8'));
+    if (parsed && typeof parsed.salt === 'string' && typeof parsed.hash === 'string') return parsed;
   } catch {}
+  return null;
+}
+
+function loadPassword() {
+  if (process.env.ADMIN_PASSWORD) {
+    const record = hashSecretSync(process.env.ADMIN_PASSWORD);
+    return { record, generated: false, plaintext: '' };
+  }
+
+  const saved = readPasswordRecord();
+  if (saved) return { record: saved, generated: false, plaintext: '' };
+
+  // Migrate the old plain-text file once.
+  let legacy = '';
+  try { legacy = fs.readFileSync(PASS_FILE, 'utf8').trim(); } catch {}
+  if (legacy) {
+    const record = hashSecretSync(legacy);
+    try {
+      writePasswordRecord(record);
+      console.log('Admin password moved from admin-password.txt to a hashed admin-password.json');
+    } catch (error) {
+      console.error(`Could not store the hashed admin password: ${error.message}`);
+    }
+    return { record, generated: false, plaintext: '' };
+  }
+
   const generated = crypto.randomBytes(9).toString('base64url');
-  fs.writeFileSync(PASS_FILE, generated + '\n');
-  return { value: generated, generated: true };
+  const record = hashSecretSync(generated);
+  try { writePasswordRecord(record); } catch (error) {
+    console.error(`Could not store the admin password: ${error.message}`);
+  }
+  return { record, generated: true, plaintext: generated };
 }
 
 // The admin also has a phone number so the normal customer login form can be
@@ -100,9 +150,28 @@ function loadAdminPhone() {
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const loadedPassword = loadPassword();
-const ADMIN_PASSWORD = loadedPassword.value;
+let adminPasswordRecord = loadedPassword.record;
 const ADMIN_PASSWORD_GENERATED = loadedPassword.generated;
+const ADMIN_PASSWORD_ONCE = loadedPassword.plaintext || '';
 const ADMIN_PHONE = loadAdminPhone();
+
+// Changing the password stores a fresh hash and swaps the in-memory copy, so no
+// restart is needed and the plain password never touches the disk.
+function saveAdminPassword(value) {
+  const record = hashSecretSync(value);
+  try {
+    writePasswordRecord(record);
+  } catch (error) {
+    console.error(`Could not save the admin password: ${error.message}`);
+    return false;
+  }
+  adminPasswordRecord = record;
+  return true;
+}
+
+function verifyAdminPassword(given) {
+  return verifyPassword(String(given == null ? '' : given), adminPasswordRecord);
+}
 
 /* ---------------------------------------------------------------------- store */
 
@@ -111,6 +180,10 @@ const ADMIN_PHONE = loadAdminPhone();
 const store = createStore({ dataDir: DATA_DIR, jsonFile: DB_FILE });
 const readDb = store.readDb;
 const writeDb = store.writeDb;
+
+// Order notifications. Without an API key every message is written to
+// data/sms-outbox.log, so checkout keeps working either way.
+const notifier = createNotifier({ dataDir: DATA_DIR });
 
 function seedProducts(db) {
   if (db.meta.seeded || db.products.length || !fs.existsSync(SEED_FILE)) return db;
@@ -161,14 +234,6 @@ const DUMMY_RECORD = {
   hash: crypto.scryptSync(crypto.randomBytes(18).toString('hex'), DUMMY_SALT, 64).toString('hex'),
 };
 
-// Compare a plain secret without leaking its length through timing.
-function secretMatches(given, expected) {
-  return crypto.timingSafeEqual(
-    crypto.createHash('sha256').update(String(given == null ? '' : given)).digest(),
-    crypto.createHash('sha256').update(String(expected == null ? '' : expected)).digest(),
-  );
-}
-
 function publicUser(user) {
   return { id: user.id, name: user.name, phone: user.phone, createdAt: user.createdAt };
 }
@@ -209,6 +274,204 @@ function safeUrl(value) {
   return '';
 }
 
+/* ------------------------------------------------------- settings & coupons */
+
+const DEFAULT_SETTINGS = {
+  shippingCost: 0,
+  freeShippingFrom: 0,
+  shippingNote: '',
+  packingNote: '',
+};
+
+function readSettings(db) {
+  const raw = db.meta && db.meta.settings;
+  if (!raw) return { ...DEFAULT_SETTINGS };
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_SETTINGS };
+    return {
+      shippingCost: Math.max(0, Math.round(Number(parsed.shippingCost) || 0)),
+      freeShippingFrom: Math.max(0, Math.round(Number(parsed.freeShippingFrom) || 0)),
+      shippingNote: text(parsed.shippingNote, 200),
+      packingNote: text(parsed.packingNote, 200),
+    };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+function readCoupons(db) {
+  const raw = db.meta && db.meta.coupons;
+  if (!raw) return [];
+  try {
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list.map(normalizeCoupon).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+// Reviews live in meta as JSON too, so no migration is needed for them.
+function readReviews(db) {
+  const raw = db.meta && db.meta.reviews;
+  if (!raw) return [];
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    return list.filter(r => r && typeof r === 'object' && r.id && r.productId);
+  } catch {
+    return [];
+  }
+}
+
+function saveReviews(db, reviews) {
+  db.meta.reviews = JSON.stringify(reviews.slice(-2000));
+}
+
+// Reviews are shown as-is (the admin can delete one), so the text is trimmed
+// hard and the stars are clamped to 1..5.
+function normalizeReview(input, user, productId) {
+  const stars = Math.round(Number(input && input.stars));
+  if (!Number.isFinite(stars) || stars < 1 || stars > 5) return null;
+  const body = text(input && input.text, 500);
+  if (body.length < 3) return null;
+  return {
+    id: crypto.randomUUID(),
+    productId,
+    userId: user.id,
+    name: user.name || 'مشتری دوکام',
+    stars,
+    text: body,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+// Coupons are stored inside meta as JSON, so adding one never needs a migration.
+function normalizeCoupon(input) {
+  if (!input || typeof input !== 'object') return null;
+  const code = text(input.code, 30).toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9_-]{3,30}$/.test(code)) return null;
+  const type = input.type === 'amount' ? 'amount' : 'percent';
+  const value = Math.round(Number(input.value));
+  if (!Number.isFinite(value) || value <= 0) return null;
+  if (type === 'percent' && value > 90) return null;
+  return {
+    code,
+    type,
+    value,
+    minTotal: Math.max(0, Math.round(Number(input.minTotal) || 0)),
+    maxUses: Math.max(0, Math.round(Number(input.maxUses) || 0)),
+    uses: Math.max(0, Math.round(Number(input.uses) || 0)),
+    active: input.active !== false,
+    expiresAt: text(input.expiresAt, 30),
+    note: text(input.note, 120),
+  };
+}
+
+function couponState(coupon) {
+  if (!coupon.active) return 'غیرفعال است';
+  if (coupon.expiresAt) {
+    const until = Date.parse(coupon.expiresAt);
+    if (Number.isFinite(until) && until < Date.now()) return 'منقضی شده است';
+  }
+  if (coupon.maxUses > 0 && coupon.uses >= coupon.maxUses) return 'ظرفیت استفاده پر شده است';
+  return '';
+}
+
+function findCoupon(db, code) {
+  const wanted = text(code, 30).toUpperCase().replace(/\s+/g, '');
+  if (!wanted) return null;
+  return readCoupons(db).find(c => c.code === wanted) || null;
+}
+
+function couponLabel(coupon) {
+  return coupon.type === 'percent'
+    ? `${coupon.value}٪ تخفیف`
+    : `${coupon.value.toLocaleString('en-US')} تومان تخفیف`;
+}
+
+// Turns a cart subtotal plus an optional coupon into the full price breakdown.
+function priceOrder(db, subtotal, couponCode) {
+  const settings = readSettings(db);
+  const base = Math.max(0, Math.round(Number(subtotal) || 0));
+  let discount = 0;
+  let coupon = null;
+  if (couponCode) {
+    const found = findCoupon(db, couponCode);
+    if (!found) throw httpError(400, 'کد تخفیف پیدا نشد');
+    const problem = couponState(found);
+    if (problem) throw httpError(400, `کد تخفیف ${problem}`);
+    if (found.minTotal > 0 && base < found.minTotal) {
+      throw httpError(400, `این کد برای سفارش بالای ${found.minTotal.toLocaleString('en-US')} تومان است`);
+    }
+    discount = found.type === 'percent'
+      ? Math.round((base * found.value) / 100)
+      : found.value;
+    discount = Math.min(Math.max(0, discount), base);
+    coupon = found;
+  }
+  const goods = base - discount;
+  const free = settings.freeShippingFrom > 0 && goods >= settings.freeShippingFrom;
+  const shipping = free ? 0 : settings.shippingCost;
+  return {
+    subtotal: base,
+    discount,
+    shipping,
+    total: goods + shipping,
+    coupon: coupon ? coupon.code : '',
+    couponLabel: coupon ? couponLabel(coupon) : '',
+  };
+}
+
+// -1 means "unlimited", 0 means "out of stock", anything above is the count.
+function stockOf(product) {
+  if (!product || product.stock === undefined || product.stock === null) return -1;
+  const value = Math.round(Number(product.stock));
+  return Number.isFinite(value) && value >= 0 ? value : -1;
+}
+
+function stockLeft(product) {
+  return stockOf(product);
+}
+
+// A product with zero stock is unavailable even when the stored flag still says
+// otherwise, so the storefront and the order endpoint always agree.
+function publicProduct(product) {
+  const stock = stockOf(product);
+  return {
+    ...product,
+    stock,
+    disabled: product.disabled === true || stock === 0,
+    description: text(product.description, 1200) || defaultDescription(product),
+  };
+}
+
+// Every product needs its own text, even when the shop owner has not written
+// one yet. Only facts we actually know go in here: the model name, the
+// category and the shop's own delivery rules.
+const CATEGORY_TEXT = {
+  pod: {
+    label: 'پاد',
+    intro: (name) => `${name} یکی از دستگاه‌های پاد موجود در فروشگاه دوکام است.`,
+    body: 'دستگاه پاد با کارتریج و طعم‌های مختلف کار می‌کند؛ طعم دلخواهت را هنگام افزودن به سبد انتخاب کن.',
+  },
+  tobacco: {
+    label: 'تنباکو',
+    intro: (name) => `${name} از تنباکوهای موجود در فروشگاه دوکام است.`,
+    body: 'این تنباکو برای مصرف قلیان عرضه می‌شود و در بسته‌بندی محرمانه ارسال می‌شود.',
+  },
+};
+
+function defaultDescription(product) {
+  const info = CATEGORY_TEXT[product.category] || CATEGORY_TEXT.pod;
+  const name = text(product.name, 120) || 'این محصول';
+  return [
+    info.intro(name),
+    info.body,
+    'اصالت کالا تضمین می‌شود، ارسال به سراسر کشور انجام می‌شود و تا ۲۲ ساعت بعد از دریافت امکان مرجوع کردن کالا داری.',
+  ].join(' ');
+}
+
 function normalizeProduct(input, index = 0) {
   if (!input || typeof input !== 'object') return null;
   const name = text(input.name, 120);
@@ -230,7 +493,14 @@ function normalizeProduct(input, index = 0) {
     badge,
     badgeClass,
     note: text(input.note, 200),
-    disabled: input.disabled === true || badge === 'ناموجود',
+    description: text(input.description, 1200),
+    stock: (() => {
+      if (input.stock === undefined || input.stock === null || input.stock === '') return -1;
+      const value = Math.round(Number(input.stock));
+      if (!Number.isFinite(value)) return -1;
+      return Math.min(100000, Math.max(-1, value));
+    })(),
+    disabled: input.disabled === true || badge === 'ناموجود' || Number(input.stock) === 0,
     order: Number.isFinite(Number(input.order)) ? Number(input.order) : index,
   };
 }
@@ -273,13 +543,51 @@ function makeOrder(db, data, { allowStatus, requirePhone = true } = {}) {
     throw httpError(400, 'سبد خرید خالی است');
   }
   const items = buildOrderItems(db, data.items);
+
+  // Group the order lines per product so two lines of the same product cannot
+  // slip past the stock check individually.
+  const wanted = new Map();
+  for (const item of items) {
+    wanted.set(item.productId, (wanted.get(item.productId) || 0) + item.quantity);
+  }
+  for (const [productId, quantity] of wanted) {
+    const product = db.products.find(p => p.id === productId);
+    const available = stockLeft(product);
+    if (available >= 0 && quantity > available) {
+      throw httpError(409, available === 0
+        ? `«${product.name}» موجود نیست`
+        : `موجودی «${product.name}» ${available} عدد است`);
+    }
+  }
+
+  const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  const pricing = priceOrder(db, subtotal, data.coupon);
   const status = allowStatus && ORDER_STATUSES.includes(data.status) ? data.status : 'pending';
+
+  // Take the sold quantities out of stock so the shop cannot oversell.
+  for (const [productId, quantity] of wanted) {
+    const product = db.products.find(p => p.id === productId);
+    if (stockOf(product) > 0) product.stock = stockOf(product) - quantity;
+  }
+  if (pricing.coupon) {
+    const list = readCoupons(db);
+    const match = list.find(c => c.code === pricing.coupon);
+    if (match) {
+      match.uses += 1;
+      db.meta.coupons = JSON.stringify(list);
+    }
+  }
+
   return {
     id: crypto.randomUUID(),
     customerName,
     phone,
     items,
-    total: items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+    subtotal: pricing.subtotal,
+    discount: pricing.discount,
+    shipping: pricing.shipping,
+    coupon: pricing.coupon,
+    total: pricing.total,
     status,
     note: text(data.note, 300),
     createdAt: new Date().toISOString(),
@@ -350,6 +658,39 @@ function readBody(req) {
 
 function clientIp(req) {
   return req.socket.remoteAddress || 'unknown';
+}
+
+// Raw bytes for the image upload; the JSON reader above would reject a JPEG.
+function readRawBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const fail = error => {
+      if (done) return;
+      done = true;
+      req.destroy();
+      reject(error);
+    };
+    req.on('data', chunk => {
+      if (done) return;
+      size += chunk.length;
+      if (size > limit) {
+        done = true;
+        chunks.length = 0;
+        req.removeAllListeners('data');
+        req.resume();
+        return reject(httpError(413, 'حجم عکس زیاد است'));
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (done) return;
+      done = true;
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('error', fail);
+  });
 }
 
 // Sliding fixed-window counter for cheap endpoints that have no password check
@@ -554,7 +895,10 @@ const server = http.createServer(async (req, res) => {
       // requiring it blocks the usual cross-site request-forgery shapes.
       if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
         const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
-        if (type !== 'application/json') {
+        // The image upload is the one endpoint that takes raw bytes instead of
+        // JSON, so it is allowed through with an image content type.
+        const isUpload = pathname === '/api/admin/upload' && /^image\/[a-z0-9.+-]+$/.test(type);
+        if (type !== 'application/json' && !isUpload) {
           return json(res, 415, { error: 'بدنه درخواست باید JSON باشد' });
         }
       }
@@ -566,7 +910,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/products' && req.method === 'GET') {
-      return json(res, 200, readDb().products.filter(p => !p.hidden));
+      return json(res, 200, readDb().products.filter(p => !p.hidden).map(publicProduct));
     }
 
     if (pathname === '/api/products' && req.method === 'PUT') {
@@ -605,7 +949,60 @@ const server = http.createServer(async (req, res) => {
       if (user) order.userId = user.id;
       db.orders.push(order);
       writeDb(db);
+      // Fire and forget: a slow SMS provider must never delay the checkout.
+      notifier.notifyOrderPlaced(order).catch(() => {});
       return json(res, 201, { id: order.id, total: order.total, status: order.status });
+    }
+
+    /* -------------------------------------------------------------- reviews */
+
+    if (pathname === '/api/reviews' && req.method === 'GET') {
+      const productId = text(url.searchParams.get('productId'), 64);
+      if (!productId) return json(res, 400, { error: 'شناسهٔ محصول لازم است' });
+      const reviews = readReviews(readDb())
+        .filter(r => r.productId === productId)
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+        .slice(0, 50)
+        .map(r => ({ id: r.id, name: r.name, stars: r.stars, text: r.text, createdAt: r.createdAt }));
+      const average = reviews.length
+        ? Math.round((reviews.reduce((sum, r) => sum + r.stars, 0) / reviews.length) * 10) / 10
+        : 0;
+      return json(res, 200, { reviews, average, count: reviews.length });
+    }
+
+    if (pathname === '/api/reviews' && req.method === 'POST') {
+      const wait = rateLimit(req, 'review', 10, 60 * 60 * 1000);
+      if (wait) return rateLimited(res, wait);
+      const user = currentUser(req);
+      if (!user) return json(res, 401, { error: 'برای ثبت نظر اول وارد حساب کاربری شو' });
+
+      const data = await readBody(req);
+      const productId = text(data.productId, 64);
+      const db = readDb();
+      if (!db.products.some(p => p.id === productId)) {
+        return json(res, 404, { error: 'محصول پیدا نشد' });
+      }
+
+      // Only a real buyer can review, otherwise the shop fills up with spam.
+      const bought = db.orders.some(order => order.userId === user.id
+        && order.status !== 'canceled'
+        && (order.items || []).some(item => item.productId === productId));
+      if (!bought) {
+        return json(res, 403, { error: 'فقط کسانی که این محصول را خریده‌اند می‌توانند نظر بدهند' });
+      }
+
+      const reviews = readReviews(db);
+      if (reviews.some(r => r.userId === user.id && r.productId === productId)) {
+        return json(res, 409, { error: 'قبلاً برای این محصول نظر داده‌ای' });
+      }
+
+      const review = normalizeReview(data, user, productId);
+      if (!review) return json(res, 400, { error: 'امتیاز ۱ تا ۵ و متن حداقل ۳ کاراکتر لازم است' });
+
+      reviews.push(review);
+      saveReviews(db, reviews);
+      writeDb(db);
+      return json(res, 201, { ok: true, review: { id: review.id, stars: review.stars, text: review.text } });
     }
 
     /* ------------------------------------------------------------- accounts */
@@ -661,7 +1058,7 @@ const server = http.createServer(async (req, res) => {
       const password = typeof data.password === 'string' ? data.password : '';
       // The admin can sign in to the panel straight from the customer login
       // form by using the admin phone number and admin password.
-      if (phone && phone === ADMIN_PHONE && secretMatches(data.password, ADMIN_PASSWORD)) {
+      if (phone && phone === ADMIN_PHONE && await verifyAdminPassword(data.password)) {
         failures.delete(`user:${clientIp(req)}`);
         const adminToken = crypto.randomBytes(32).toString('hex');
         sessions.set(adminToken, Date.now() + SESSION_TTL);
@@ -740,7 +1137,7 @@ const server = http.createServer(async (req, res) => {
       // The phone is optional here: the dedicated admin modal only asks for the
       // password, but the customer login form sends both.
       const givenPhone = data.phone === undefined ? '' : normalizePhone(data.phone);
-      const ok = secretMatches(data.password, ADMIN_PASSWORD) && (!givenPhone || givenPhone === ADMIN_PHONE);
+      const ok = (await verifyAdminPassword(data.password)) && (!givenPhone || givenPhone === ADMIN_PHONE);
       if (!ok) {
         noteFailure(req);
         const wait = lockedFor(req);
@@ -778,6 +1175,7 @@ const server = http.createServer(async (req, res) => {
       const order = makeOrder(db, data, { allowStatus: true, requirePhone: false });
       db.orders.push(order);
       writeDb(db);
+      notifier.notifyOrderPlaced(order).catch(() => {});
       return json(res, 201, { id: order.id, total: order.total, status: order.status });
     }
 
@@ -793,9 +1191,12 @@ const server = http.createServer(async (req, res) => {
         if (!ORDER_STATUSES.includes(data.status)) {
           return json(res, 400, { error: 'وضعیت نامعتبر است' });
         }
+        const previousStatus = db.orders[index].status;
         db.orders[index].status = data.status;
         db.orders[index].updatedAt = new Date().toISOString();
         writeDb(db);
+        // Only tell the customer when the status actually changed.
+        if (previousStatus !== data.status) notifier.notifyStatus(db.orders[index]).catch(() => {});
         return json(res, 200, { ok: true, order: db.orders[index] });
       }
       if (req.method === 'DELETE') {
@@ -840,12 +1241,313 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
+    /* ------------------------------------------------- settings & delivery */
+
+    // The storefront needs the shipping price before anyone signs in.
+    if (pathname === '/api/settings' && req.method === 'GET') {
+      return json(res, 200, readSettings(readDb()));
+    }
+
+    // Live preview of a coupon while the cart is still open, so a typo is
+    // caught before the order is submitted.
+    if (pathname === '/api/coupon/check' && req.method === 'POST') {
+      // Short codes are guessable, so this endpoint is throttled tightly.
+      const wait = rateLimit(req, 'coupon', 20, 10 * 60 * 1000);
+      if (wait) return rateLimited(res, wait);
+      const data = await readBody(req);
+      const db = readDb();
+      const pricing = priceOrder(db, Number(data.subtotal) || 0, data.code);
+      if (!pricing.coupon) return json(res, 400, { error: 'کد تخفیف را وارد کن' });
+      const found = findCoupon(db, pricing.coupon);
+      return json(res, 200, {
+        ok: true,
+        code: pricing.coupon,
+        label: pricing.couponLabel,
+        type: found ? found.type : 'percent',
+        value: found ? found.value : 0,
+        minTotal: found ? found.minTotal : 0,
+        discount: pricing.discount,
+        shipping: pricing.shipping,
+        total: pricing.total,
+      });
+    }
+
+    // Guests have no account, so the order code plus the phone number is the
+    // only pair that can unlock an order. A rate limit keeps it from being
+    // used to guess codes.
+    if (pathname === '/api/track' && req.method === 'POST') {
+      const wait = rateLimit(req, 'track', 30, 10 * 60 * 1000);
+      if (wait) return rateLimited(res, wait);
+      const data = await readBody(req);
+      const phone = normalizePhone(data.phone);
+      const code = text(data.code, 64).replace(/[^A-Za-z0-9-]/g, '');
+      if (!phone || !code) return json(res, 400, { error: 'کد سفارش و شماره تماس لازم است' });
+
+      const db = readDb();
+      const matches = db.orders.filter(order => {
+        if (normalizePhone(order.phone) !== phone) return false;
+        const id = String(order.id);
+        return id === code || id.replace(/-/g, '').startsWith(code.toLowerCase());
+      });
+      if (!matches.length) return json(res, 404, { error: 'سفارشی با این مشخصات پیدا نشد' });
+      if (matches.length > 1) {
+        return json(res, 400, { error: 'چند سفارش پیدا شد؛ کد کامل سفارش را وارد کن' });
+      }
+      const order = matches[0];
+      return json(res, 200, {
+        id: order.id,
+        status: order.status,
+        createdAt: order.createdAt,
+        updatedAt: order.updatedAt || '',
+        total: Number(order.total) || 0,
+        subtotal: Number(order.subtotal) || Number(order.total) || 0,
+        discount: Number(order.discount) || 0,
+        shipping: Number(order.shipping) || 0,
+        note: order.note || '',
+        customerName: order.customerName || '',
+        items: (order.items || []).map(item => ({
+          name: item.name,
+          quantity: item.quantity,
+          flavor: item.flavor || '',
+          unitPrice: item.unitPrice,
+        })),
+      });
+    }
+
+    if (pathname === '/api/admin/settings' && req.method === 'GET') {
+      if (!requireAdmin(req, res)) return;
+      const db = readDb();
+      return json(res, 200, { settings: readSettings(db), coupons: readCoupons(db) });
+    }
+
+    if (pathname === '/api/admin/settings' && req.method === 'POST') {
+      if (!requireAdmin(req, res)) return;
+      const data = await readBody(req);
+      const db = readDb();
+
+      const incoming = data.settings && typeof data.settings === 'object' ? data.settings : {};
+      // Only touch the delivery settings when the request actually carries
+      // them; saving coupons alone must not wipe the shipping price.
+      if (data.settings && typeof data.settings === 'object') {
+        db.meta.settings = JSON.stringify({
+          shippingCost: Math.max(0, Math.round(Number(incoming.shippingCost) || 0)),
+          freeShippingFrom: Math.max(0, Math.round(Number(incoming.freeShippingFrom) || 0)),
+          shippingNote: text(incoming.shippingNote, 200),
+          packingNote: text(incoming.packingNote, 200),
+        });
+      }
+
+      if (Array.isArray(data.coupons)) {
+        if (data.coupons.length > 50) return json(res, 400, { error: 'حداکثر ۵۰ کد تخفیف' });
+        const coupons = [];
+        for (const raw of data.coupons) {
+          const coupon = normalizeCoupon(raw);
+          if (!coupon) return json(res, 400, { error: 'کد تخفیف نامعتبر است (حروف انگلیسی، عدد، - و _)' });
+          coupons.push(coupon);
+        }
+        const codes = new Set(coupons.map(c => c.code));
+        if (codes.size !== coupons.length) return json(res, 400, { error: 'کد تخفیف تکراری است' });
+        db.meta.coupons = JSON.stringify(coupons);
+      }
+
+      writeDb(db);
+      return json(res, 200, { ok: true, settings: readSettings(db), coupons: readCoupons(db) });
+    }
+
+    /* --------------------------------------------------------- admin reviews */
+
+    if (pathname === '/api/admin/reviews' && req.method === 'GET') {
+      if (!requireAdmin(req, res)) return;
+      const db = readDb();
+      const names = new Map(db.products.map(p => [p.id, p.name]));
+      const list = readReviews(db)
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+        .map(r => ({ ...r, productName: names.get(r.productId) || 'محصول حذف‌شده' }));
+      return json(res, 200, list);
+    }
+
+    const reviewMatch = pathname.match(/^\/api\/admin\/reviews\/([\w-]{1,64})$/);
+    if (reviewMatch && req.method === 'DELETE') {
+      if (!requireAdmin(req, res)) return;
+      const db = readDb();
+      const reviews = readReviews(db);
+      const next = reviews.filter(r => r.id !== reviewMatch[1]);
+      if (next.length === reviews.length) return json(res, 404, { error: 'نظر پیدا نشد' });
+      saveReviews(db, next);
+      writeDb(db);
+      return json(res, 200, { ok: true });
+    }
+
+    /* ---------------------------------------------------------------- backup */
+
+    // One file with everything the shop owns, so a broken laptop does not mean
+    // a lost order history. Password hashes are stripped from the export.
+    if (pathname === '/api/admin/backup' && req.method === 'GET') {
+      if (!requireAdmin(req, res)) return;
+      const db = readDb();
+      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      return json(res, 200, {
+        app: 'dookam',
+        version: 2,
+        createdAt: new Date().toISOString(),
+        products: db.products,
+        orders: db.orders,
+        users: (db.users || []).map(user => Object.fromEntries(
+          Object.entries(user).filter(([key]) => !/pass|salt|hash|token/i.test(key)),
+        )),
+        settings: readSettings(db),
+        coupons: readCoupons(db),
+      }, { 'Content-Disposition': `attachment; filename="dookam-backup-${stamp}.json"` });
+    }
+
+    /* ------------------------------------------------------------------- sms */
+
+    if (pathname === '/api/admin/sms' && req.method === 'GET') {
+      if (!requireAdmin(req, res)) return;
+      let sent = 0;
+      try {
+        const raw = fs.readFileSync(notifier.outbox, 'utf8');
+        sent = raw.split('\n').filter(Boolean).length;
+      } catch {}
+      return json(res, 200, {
+        provider: notifier.provider,
+        configured: notifier.configured,
+        adminPhone: ADMIN_PHONE,
+        outboxMessages: sent,
+      });
+    }
+
+    if (pathname === '/api/admin/sms/test' && req.method === 'POST') {
+      if (!requireAdmin(req, res)) return;
+      const data = await readBody(req);
+      const target = normalizePhone(data.phone) || ADMIN_PHONE;
+      if (!/^09\d{9}$/.test(target)) return json(res, 400, { error: 'شمارهٔ موبایل معتبر نیست' });
+      const result = await notifier.send(target, 'دوکام: پیامک آزمایشی از پنل مدیریت.');
+      return json(res, 200, {
+        ok: !!result.ok,
+        simulated: !!result.simulated,
+        provider: notifier.provider,
+        configured: notifier.configured,
+        error: result.error || '',
+      });
+    }
+
+    /* -------------------------------------------------------- admin security */
+
+    if (pathname === '/api/admin/password' && req.method === 'POST') {
+      const wait = lockedFor(req);
+      if (wait) {
+        return json(res, 429, { error: `تلاش‌های زیاد. ${wait} ثانیه صبر کن.`, retryAfter: wait }, { 'Retry-After': String(wait) });
+      }
+      if (!requireAdmin(req, res)) return;
+      const data = await readBody(req);
+      const current = typeof data.currentPassword === 'string' ? data.currentPassword : '';
+      const next = typeof data.newPassword === 'string' ? data.newPassword : '';
+
+      if (!await verifyAdminPassword(current)) {
+        noteFailure(req);
+        return json(res, 401, { error: 'رمز فعلی درست نیست' });
+      }
+      if (next.length < 6) return json(res, 400, { error: 'رمز جدید حداقل ۶ کاراکتر باشد' });
+      if (next.length > 200) return json(res, 400, { error: 'رمز جدید خیلی طولانی است' });
+      if (await verifyAdminPassword(next)) return json(res, 400, { error: 'رمز جدید با رمز فعلی یکی است' });
+      if (!/[A-Za-z0-9]/.test(next)) return json(res, 400, { error: 'رمز جدید باید حرف یا عدد داشته باشد' });
+
+      if (!saveAdminPassword(next)) return json(res, 500, { error: 'ذخیرهٔ رمز انجام نشد' });
+      failures.delete(`admin:${clientIp(req)}`);
+
+      // Every other admin session is dropped, so an old tab cannot stay open
+      // with the previous password.
+      const keep = sessionToken(req);
+      for (const token of [...sessions.keys()]) if (token !== keep) sessions.delete(token);
+      return json(res, 200, { ok: true });
+    }
+
+    /* -------------------------------------------------------------- uploads */
+
+    const IMAGE_TYPES = {
+      'image/png': '.png',
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+    };
+    const MAX_IMAGE = 5 * 1024 * 1024;
+
+    // A file's name and Content-Type are both supplied by the browser, so the
+    // first bytes are checked too. Without this an HTML page could be uploaded
+    // as a "PNG".
+    function looksLikeImage(buffer, type) {
+      const starts = (...bytes) => bytes.every((byte, index) => buffer[index] === byte);
+      if (type === 'image/png') return starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+      if (type === 'image/jpeg' || type === 'image/jpg') return starts(0xff, 0xd8, 0xff);
+      if (type === 'image/gif') return starts(0x47, 0x49, 0x46, 0x38);
+      if (type === 'image/webp') {
+        return buffer.length > 12
+          && buffer.toString('ascii', 0, 4) === 'RIFF'
+          && buffer.toString('ascii', 8, 12) === 'WEBP';
+      }
+      return false;
+    }
+
+    if (pathname === '/api/admin/upload' && req.method === 'POST') {
+      if (!requireAdmin(req, res)) return;
+      const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      const ext = IMAGE_TYPES[type];
+      if (!ext) return json(res, 415, { error: 'فقط عکس PNG، JPG، WEBP یا GIF قبول می‌شود' });
+
+      const body = await readRawBody(req, MAX_IMAGE);
+      if (!body.length) return json(res, 400, { error: 'فایل خالی است' });
+      if (!looksLikeImage(body, type)) {
+        return json(res, 415, { error: 'محتوای فایل با فرمت عکس نمی‌خواند' });
+      }
+
+      const uploadDir = UPLOAD_DIR;
+      fs.mkdirSync(uploadDir, { recursive: true });
+      const name = `${Date.now().toString(36)}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+      fs.writeFileSync(path.join(uploadDir, name), body);
+      return json(res, 201, { ok: true, url: `/uploads/${name}`, bytes: body.length });
+    }
+
     if (pathname.startsWith('/api/')) return json(res, 404, { error: 'مسیر پیدا نشد' });
 
     // The single-file page was split into index.html + assets; keep old links working.
     if (pathname === '/ht.ml.html' || pathname === '/ht.ml') {
       res.writeHead(301, { Location: '/' });
       return res.end();
+    }
+
+    if (pathname === '/track' || pathname === '/track/') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return json(res, 405, { error: 'Method not allowed' }, { Allow: 'GET,HEAD' });
+      }
+      return serveFile(req, res, '/track.html');
+    }
+
+    // Product photos uploaded from the panel.
+    const uploadMatch = pathname.match(/^\/uploads\/([A-Za-z0-9._-]{1,120})$/);
+    if (uploadMatch) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return json(res, 405, { error: 'Method not allowed' }, { Allow: 'GET,HEAD' });
+      }
+      const name = uploadMatch[1];
+      const ext = path.extname(name).toLowerCase();
+      const type = MIME[ext];
+      if (!type || name.includes('..') || !/^image\//.test(type)) return sendNotFound(req, res);
+      let stat;
+      try {
+        stat = fs.statSync(path.join(UPLOAD_DIR, name));
+      } catch {
+        return sendNotFound(req, res);
+      }
+      res.writeHead(200, {
+        'Content-Type': type,
+        'Content-Length': stat.size,
+        'Cache-Control': 'public, max-age=604800',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      if (req.method === 'HEAD') return res.end();
+      return fs.createReadStream(path.join(UPLOAD_DIR, name)).pipe(res);
     }
 
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -888,12 +1590,12 @@ server.listen(PORT, () => {
   console.log(`  Dookam is running at ${url}`);
   console.log(`  Storage: ${storage}`);
   if (ADMIN_PASSWORD_GENERATED) {
-    console.log(`  Admin password (new): ${ADMIN_PASSWORD}`);
-    console.log(`  (saved in ${PASS_FILE})`);
+    console.log(`  Admin password (new): ${ADMIN_PASSWORD_ONCE}`);
+    console.log('  (this is shown once; it is stored only as a hash in data/admin-password.json)');
   } else {
-    console.log('  Admin password: from ADMIN_PASSWORD or data/admin-password.txt');
+    console.log('  Admin password: from ADMIN_PASSWORD or the hash in data/admin-password.json');
   }
-  console.log('  (admin login is the button at the bottom of the page)');
+  console.log('  (admin: sign in from the normal login form with the admin phone and password)');
   console.log('');
   if (process.env.OPEN_BROWSER === '1') {
     const cmd = process.platform === 'win32' ? 'cmd' : 'open';
